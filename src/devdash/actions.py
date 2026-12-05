@@ -110,6 +110,28 @@ def close_project(name, force=False):
             "container": container, "detail": detail}
 
 
+def close_window(name):
+    """Close the project's VS Code window, leaving its container running.
+
+    The other half of `close_project`, on its own: useful when the container
+    is doing work for ssh, mosh or an agent and only the window must go. There
+    is no live-session veto here — closing a window does not stop the
+    container, so anything attached inside it survives.
+    """
+    row = _row(name)
+    if row["state"] == "absent":
+        return {"name": name, "window_closed": False,
+                "detail": "no container to leave running"}
+
+    # Attempt the close even when `window_open` is false: System Events reports
+    # no windows while the screen is locked, so a false here does not mean
+    # there is nothing to close — and the call answers "no open window for this
+    # workspace" cheaply when there truly is none.
+    closed, detail = vscode.close_workspace_window(row["path"])
+    return {"name": name, "window_closed": closed,
+            "container": row["container"], "detail": detail}
+
+
 def open_project(name, fresh=None, clean=None, window=None, on_log=None,
                  on_attention=None):
     """Clone if needed, `devcontainer up`, and open the window.
@@ -120,7 +142,7 @@ def open_project(name, fresh=None, clean=None, window=None, on_log=None,
       * `False` — start/reuse the container *without* a window (Start): the
         right call while the Mac's display is asleep or locked, or when the
         container is only wanted for ssh/mosh/agents. It keeps running until
-        Close, since no window's closing stops it;
+        Stop (or Close Window), since no window's closing stops it;
       * `"if_missing"` — attach a window only when this workspace has none.
         The check happens at launch, inside devopen, so a `window_open` value
         that is a few seconds stale cannot cause a second window.

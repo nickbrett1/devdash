@@ -199,6 +199,15 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json(result)
                 return
 
+            # /api/projects/<name>/close-window — close the VS Code window and
+            # leave the container running. Fast, like close, so it answers with
+            # the outcome rather than a job id.
+            if len(parts) == 4 and parts[:2] == ["api", "projects"] and parts[3] == "close-window":
+                result = actions.close_window(parts[2])
+                projects.invalidate()
+                self._send_json(result)
+                return
+
             # /api/projects/<name>/tailscale — register a running container on
             # the tailnet. It waits for the browser login, so like open/provision
             # it answers 202 with a job id; the login URL rides on the job as

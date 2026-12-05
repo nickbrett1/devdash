@@ -123,6 +123,28 @@ def test_close_posts_through_to_the_action(live, monkeypatch):
     assert json.loads(body)["stopped"] is True
 
 
+def test_close_window_posts_through_and_reports_the_window(live, monkeypatch):
+    """The window-only action must never reach the stop path — it exists so a
+    container can keep running while its window goes away."""
+    monkeypatch.setattr(actions, "close_window",
+                        lambda name: {"name": name, "window_closed": True,
+                                      "detail": "closed"})
+    status, _, body = post(live, "/api/projects/acme/close-window")
+    assert status == 200
+    assert json.loads(body)["window_closed"] is True
+
+
+def test_a_close_window_drops_the_cached_samples(live, monkeypatch):
+    monkeypatch.setattr(actions, "close_window",
+                        lambda name: {"name": name, "window_closed": True})
+    dropped = []
+    monkeypatch.setattr(projects, "invalidate", lambda: dropped.append(1))
+
+    post(live, "/api/projects/acme/close-window")
+
+    assert dropped == [1]
+
+
 def test_a_close_drops_the_cached_samples(live, monkeypatch):
     """The phone reloads the moment this returns, and the page is built from a
     sample of the container list the close just changed."""

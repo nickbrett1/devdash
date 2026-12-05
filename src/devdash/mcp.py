@@ -189,6 +189,16 @@ def _tool_close_project(args, cfg):
     return ToolResult(result, text, False)
 
 
+def _tool_close_window(args, cfg):
+    name = args["name"]
+    result = actions.close_window(name)
+    projects.invalidate()
+    text = f"{name}: window_closed={result.get('window_closed')}"
+    if result.get("detail"):
+        text += f" — {result['detail']}"
+    return ToolResult(result, text, False)
+
+
 def _tool_register_on_tailnet(args, cfg):
     name = args["name"]
 
@@ -330,6 +340,27 @@ _TOOLS = [
         annotations={"readOnlyHint": False, "destructiveHint": True,
                      "idempotentHint": True, "openWorldHint": False},
         handler=_tool_close_project,
+    ),
+    Tool(
+        name="close_window",
+        title="Close a project's window",
+        description=(
+            "Close the project's VS Code window and leave its container "
+            "running — for a window that is in the way while the container "
+            "keeps serving ssh, mosh or an agent. Not destructive: the "
+            "container and its processes are untouched."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Project name, from list_projects."},
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False},
+        handler=_tool_close_window,
     ),
     Tool(
         name="rebuild_project",

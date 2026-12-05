@@ -273,7 +273,8 @@ describe("the jobs a phone starts", () => {
       render(Page);
       await fireEvent.click(await screen.findByRole("button", { name: "Provision" }));
       const post = calls.find((c) => c.key === "POST /api/provision");
-      expect(post.body).toEqual({ repo: "nickbrett1/greenfield", window: true });
+      // Container-only is the default: the window checkbox starts unticked.
+      expect(post.body).toEqual({ repo: "nickbrett1/greenfield", window: false });
       expect(await screen.findByText(/provision nickbrett1\/greenfield/)).toBeInTheDocument();
     } finally {
       window.history.pushState({}, "", "/");
@@ -483,20 +484,56 @@ describe("reaching a running container", () => {
 });
 
 describe("open and close", () => {
-  it("offers Close and Open for a project that exists", async () => {
+  it("offers Stop and Open for a project that exists", async () => {
     stubAction();
     render(Page);
-    expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 
+  it("offers Close Window beside Stop when a window is open", async () => {
+    // The window and the container are separate things to get rid of: Close
+    // Window leaves the container running for ssh/mosh/agents.
+    stubAction(project({ state: "running", window_open: true }));
+    render(Page);
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close Window" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
+  });
+
+  it("posts close-window and leaves the container out of it", async () => {
+    const calls = stubAction(project({ window_open: true }), { name: "acme", window_closed: true });
+    render(Page);
+    await fireEvent.click(await screen.findByRole("button", { name: "Close Window" }));
+    expect(await screen.findByText("window closed")).toBeInTheDocument();
+    expect(calls).toEqual([{ url: "/api/projects/acme/close-window", body: {} }]);
+  });
+
+  it("offers Close Window for a stopped container that still has a window", async () => {
+    // No container to stop, but the stale window is still worth dismissing.
+    stubAction(project({ state: "stopped", window_open: true }));
+    render(Page);
+    expect(await screen.findByRole("button", { name: "Close Window" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  });
+
+  it("offers no Close Window when no window is visible", async () => {
+    // There is nothing to close, and while the screen is locked devdash cannot
+    // see windows at all — a button that always answers "no open window" is
+    // noise.
+    stubAction(project({ state: "running", window_open: false }));
+    render(Page);
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close Window" })).not.toBeInTheDocument();
+  });
+
   it("offers only Open for a stopped container", async () => {
-    // Close on a stopped container would close a leftover window and nothing
+    // Stop on a stopped container would close a leftover window and nothing
     // else — named after RAM it cannot free. The window is dealt with by Open.
     stubAction(project({ state: "stopped", window_open: false }));
     render(Page);
     expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
   });
 
   it("shows what each running container is using", async () => {
@@ -518,10 +555,10 @@ describe("open and close", () => {
 
   it("hides Open when a running container already has a window", async () => {
     // Open would only reuse the container and re-focus a window the user can
-    // already see, so the row offers Close alone.
+    // already see, so the row offers Stop and Close Window.
     stubAction(project({ state: "running", window_open: true }));
     render(Page);
-    expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
   });
 
@@ -541,7 +578,7 @@ describe("open and close", () => {
     // cost of being able to open one at all.
     stubAction(project({ state: "running", window_open: false }), {}, 200, true);
     render(Page);
-    expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Start" })).toBeInTheDocument();
   });
@@ -565,13 +602,26 @@ describe("open and close", () => {
     render(Page);
     expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Start" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
   });
 
-  it("posts the close and reports both halves", async () => {
+  it("makes Start the default action and Open the extra step", async () => {
+    // Launching the container is what most taps mean; a VS Code window is
+    // opt-in, so Start leads the row and wears the primary style.
+    stubAction(project({ state: "absent", container: null }));
+    render(Page);
+    const start = await screen.findByRole("button", { name: "Start" });
+    const open = await screen.findByRole("button", { name: "Open" });
+    const rowButtons = [...start.closest(".actions").querySelectorAll("button")];
+    expect(rowButtons[0]).toBe(start);
+    expect(start).toHaveClass("primary");
+    expect(open).not.toHaveClass("primary");
+  });
+
+  it("posts the stop and reports both halves", async () => {
     const calls = stubAction(project(), { name: "acme", stopped: true, window_closed: false });
     render(Page);
-    await fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByText("container stopped · window left open")).toBeInTheDocument();
     expect(calls).toEqual([{ url: "/api/projects/acme/close", body: {} }]);
   });
@@ -583,7 +633,7 @@ describe("open and close", () => {
       detail: "live session (tmux: attached); pass force to stop anyway",
     });
     render(Page);
-    await fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByText(/live session \(tmux: attached\)/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Force stop" }));
     expect(calls.map((c) => c.body)).toEqual([{}, { force: true }]);
@@ -592,7 +642,7 @@ describe("open and close", () => {
   it("surfaces the server's reason when an action is refused outright", async () => {
     stubAction(project(), { error: "unknown project 'acme'" }, 400);
     render(Page);
-    await fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByText("unknown project 'acme'")).toBeInTheDocument();
   });
 });

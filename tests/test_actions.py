@@ -135,6 +135,45 @@ def test_close_of_an_absent_project_touches_nothing(rows, calls):
     assert calls["stop"] == [] and calls["close"] == []
 
 
+# -- close window (container stays up) --------------------------------------
+
+
+def test_close_window_closes_only_the_window(rows, calls):
+    """The container is deliberately left alone: this is the action for a
+    window that is in the way, not for reclaiming RAM."""
+    rows["row"] = _row(window_open=True)
+    out = actions.close_window("acme")
+    assert out == {"name": "acme", "window_closed": True,
+                   "container": "acme-dev", "detail": "closed"}
+    assert calls["stop"] == []
+    assert calls["close"] == ["/w/acme"]
+
+
+def test_close_window_is_not_vetoed_by_a_live_session(rows, calls):
+    """A live session lives in the container, and the container survives, so
+    the veto that guards close_project does not apply here."""
+    rows["row"] = _row(live_session=True, live_evidence="tmux: attached")
+    out = actions.close_window("acme")
+    assert out.get("refused") is None
+    assert out["window_closed"] is True
+    assert calls["stop"] == [] and calls["close"] == ["/w/acme"]
+
+
+def test_close_window_does_not_stop_a_stopped_container(rows, calls):
+    rows["row"] = _row(state="stopped", window_open=True)
+    out = actions.close_window("acme")
+    assert out["window_closed"] is True
+    assert calls["stop"] == []
+
+
+def test_close_window_of_an_absent_project_touches_nothing(rows, calls):
+    rows["row"] = _row(state="absent", container=None)
+    out = actions.close_window("acme")
+    assert out["window_closed"] is False
+    assert "no container" in out["detail"]
+    assert calls["stop"] == [] and calls["close"] == []
+
+
 # -- open -------------------------------------------------------------------
 
 

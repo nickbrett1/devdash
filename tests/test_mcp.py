@@ -94,6 +94,9 @@ def test_annotations_are_honest():
     assert spec("open_project")["annotations"]["destructiveHint"] is False
     assert spec("rebuild_project")["annotations"]["destructiveHint"] is True
     assert spec("close_project")["annotations"]["destructiveHint"] is True
+    # Close Window leaves the container running, so it must not read as
+    # destructive to a client that prompts on that hint.
+    assert spec("close_window")["annotations"]["destructiveHint"] is False
 
 
 def test_an_allowlist_replaces_the_default_set():
@@ -183,6 +186,14 @@ def test_a_successful_close_is_not_an_error(monkeypatch):
     result = tool_call("close_project", {"name": "acme"})["result"]
     assert result["isError"] is False
     assert result["structuredContent"]["stopped"] is True
+
+
+def test_close_window_reports_the_window_without_a_stop(monkeypatch):
+    monkeypatch.setattr(actions, "close_window",
+                        lambda name: {"name": name, "window_closed": True})
+    result = tool_call("close_window", {"name": "acme"})["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"]["window_closed"] is True
 
 
 def test_a_raising_action_becomes_an_error_result(monkeypatch):

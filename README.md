@@ -3,7 +3,7 @@
 A phone-sized dashboard for the devcontainers on this machine: which projects
 exist, whether their container is running, which VS Code windows are open, and
 what CI last said about them — plus the two things you actually want from a
-phone, **Open** and **Close**.
+phone, **Open** and **Stop**.
 
 It is a stdlib-only Python server (`ThreadingHTTPServer`) serving a static
 SvelteKit build, installed as a launchd LaunchAgent and bound to the tailnet.
@@ -219,7 +219,7 @@ the window list alone cannot tell "nothing is open" from "nobody can see the
 screen", and the probe can. While the screen is locked, `Open` is withheld from
 every *running* row rather than guessed.
 
-M2's Close is still best-effort, but for the ordinary reason — a "save your
+M2's Stop is still best-effort, but for the ordinary reason — a "save your
 changes?" sheet can block a close — not because the LaunchAgent cannot see
 windows.
 
@@ -283,6 +283,18 @@ sheet can keep the window open while the RAM is reclaimed either way.
 `close` also means "stop", never "remove": `docker stop` keeps the container
 and its volumes, so `Open` brings the same container straight back.
 
+`close-window` is the window half alone — the container keeps running:
+
+```bash
+curl -X POST "http://<tailnet-ip>:3990/api/projects/<name>/close-window"
+# {"name":"acme","window_closed":true,"container":"acme-dev","detail":"closed: acme"}
+```
+
+It has no `force` and no veto: nothing it does can end a session inside the
+container. Like `close` it is best-effort on the window, and it still attempts
+the close when the last poll saw `window_open: false` (System Events sees no
+windows while the screen is locked).
+
 `tailscale` starts registering a running container on the tailnet and answers
 with the login URL:
 
@@ -309,25 +321,34 @@ below.
 
 | state | window | screen | buttons |
 |---|---|---|---|
-| running | hidden | unlocked | `Close` `Open` `Start` |
-| running | visible | unlocked | `Close` |
-| running | either | locked | `Close` `Open` `Start` |
-| stopped | either | either | `Open` `Start` |
-| absent | — | either | `Open` `Start` |
+| running | hidden | unlocked | `Stop` `Start` `Open` |
+| running | visible | unlocked | `Stop` `Close Window` |
+| running | either | locked | `Stop` `Start` `Open` |
+| stopped | hidden | either | `Start` `Open` |
+| stopped | visible | either | `Start` `Open` `Close Window` |
+| absent | — | either | `Start` `Open` |
 
-`Close` appears only on a **running** container, because that is the only row
+`Stop` appears only on a **running** container, because that is the only row
 with RAM to reclaim. The API still accepts `close` on a stopped container — it
 closes the leftover window and reports `stopped: true` for a stop that had
 nothing to do — but the UI does not offer it: a button named after memory, on a
-row using none, is a promise it cannot keep. A stale window is dealt with by
-`Open`, which starts the container and attaches one anyway.
+row using none, is a promise it cannot keep.
 
-### `Start`: the container without a window
+`Close Window` is the other half on its own: it closes the VS Code window and
+leaves the container running, for when the window is in the way but the
+container's ssh/mosh/agent work is not. It appears whenever devdash can *see* a
+window, on a running or stopped container alike (a stale window outliving its
+container is exactly a case worth dismissing). It carries no live-session veto:
+a live session lives in the container, and the container survives. While the
+screen is locked no window is visible, so the button is withheld rather than
+offered as a guess that would only answer "no open window for this workspace".
 
-`Start` is `Open`'s headless half — the same `open` call with `{"window":
-false}`, which devopen answers by running everything up to and including
-postStart, tailscale, sshd and the `mosh-ready` line, then not launching VS
-Code. Nothing is opened on the Mac; the container is left running for ssh,
+### `Start`: the container without a window (the default)
+
+`Start` is the row's default action and leads the buttons — the same `open`
+call with `{"window": false}`, which devopen answers by running everything up
+to and including postStart, tailscale, sshd and the `mosh-ready` line, then not
+launching VS Code. Nothing is opened on the Mac; the container is left running for ssh,
 mosh, an agent, or a terminal. It is the right button while the screen is
 locked (a window cannot attach then, but the tailnet still can), and the only
 button that makes sense on a headless Mac.
@@ -336,11 +357,12 @@ Two consequences worth knowing. `Start` is offered on a running container
 whose window is not visible — that is exactly the container a phone may want to
 use without attaching a window — but not on one that already has a window,
 where it would only reuse what is there. And a container started this way
-keeps running until `Close`: the Dev Containers extension stops a container
+keeps running until `Stop`: the Dev Containers extension stops a container
 when its window closes, and there is no window to close.
 
 The Provision picker carries the same choice as "Open a VS Code window when it
-is ready" — unticked, a new project is built and started without a window.
+is ready" — unticked by default, so a new project is built and started without
+a window unless the box is ticked.
 
 ### `Open` asks devopen to attach a window only if there is none
 
@@ -365,7 +387,7 @@ While the screen is locked, every window reads as closed, so `Open` is offered
 on running rows rather than withheld — being able to open one from the phone is
 the point. devopen's check is blind in exactly the same state, so a window that
 really is already open cannot be seen, and Open opens a second one. That is the
-known cost of the button existing there; `Close` cleans up either window.
+known cost of the button existing there; `Stop` — or `Close Window`, which keeps the container — cleans up either window.
 
 ### Jobs
 
@@ -537,6 +559,7 @@ second implementation, and one job registry, so a build an agent starts is the
 | `get_job` | a job's state, log tail and `attention` | `readOnlyHint` |
 | `open_project` | start/attach a container and open a window | — |
 | `close_project` | stop it and close the window (live-session veto) | `destructiveHint` |
+| `close_window` | close the window, leave the container running | — |
 | `rebuild_project` | delete the container and rebuild it | `destructiveHint` |
 | `register_on_tailnet` | the manual Tailscale retry | — |
 | `provision_project` | clone + build a repo not here yet | `destructiveHint`, off by default |

@@ -93,9 +93,10 @@
 	let repos = $state(null);
 	let reposError = $state('');
 	let repoFilter = $state('');
-	// Provision normally opens the window it just built. Off means start the
-	// container only — same option as Start on an existing project.
-	let provisionWindow = $state(true);
+	// Container-only is the default everywhere: a fresh project is built and
+	// started headless unless the picker is asked for a window. Same option as
+	// Start on an existing project.
+	let provisionWindow = $state(false);
 	let pickerOpen = $state(false);
 
 	async function load() {
@@ -333,7 +334,7 @@
 	// up, postStart, tailscale, sshd) and nothing is opened on the Mac. That is
 	// the right call while the screen is locked — a window cannot attach then,
 	// but ssh/mosh can — and when the container is only wanted for an agent.
-	// It also keeps running until Close: no window means no window-close stop.
+	// It also keeps running until Stop: no window means no window-close stop.
 	function startContainerOnly(p) {
 		startJob(`/api/projects/${encodeURIComponent(p.name)}/open`, { window: false }, p.name);
 	}
@@ -452,18 +453,25 @@
 
 			{#snippet actions(p)}
 				{#if p.state === 'absent'}
-					<button disabled={isRunning(p.name)} onclick={() => openProject(p)}>
-						{isRunning(p.name) ? 'Opening…' : 'Open'}
-					</button>
+					<!-- Start leads: launching the container is the default, and a
+					     VS Code window is the extra step you ask for explicitly. -->
 					<button
+						class="primary"
 						disabled={isRunning(p.name)}
-						title="start the container only — no VS Code window; it keeps running until Close"
+						title="start the container only — no VS Code window; it keeps running until Stop"
 						onclick={() => startContainerOnly(p)}
 					>
 						{isRunning(p.name) ? 'Starting…' : 'Start'}
 					</button>
+					<button
+						disabled={isRunning(p.name)}
+						title="start the container and open a VS Code window"
+						onclick={() => openProject(p)}
+					>
+						{isRunning(p.name) ? 'Opening…' : 'Open'}
+					</button>
 				{:else}
-					<!-- Close only where there is something to reclaim. On a stopped
+					<!-- Stop only where there is something to reclaim. On a stopped
 					     container it would close a leftover window and nothing else —
 					     a button named after RAM, with no RAM to free. -->
 					{#if p.state === 'running'}
@@ -472,7 +480,33 @@
 							title={p.live_session ? `live: ${p.live_evidence}` : 'stop the container'}
 							onclick={() => act(p.name, 'close')}
 						>
-							{busy[p.name] === 'close' ? 'Closing…' : 'Close'}
+							{busy[p.name] === 'close' ? 'Stopping…' : 'Stop'}
+						</button>
+					{/if}
+					<!-- The window without the container: the container keeps doing
+					     its work (ssh, mosh, an agent) while the window goes away.
+					     Only offered when devdash can actually see the window — a
+					     blind guess while the screen is locked would just report
+					     "no open window". -->
+					{#if p.window_open}
+						<button
+							disabled={!!busy[p.name]}
+							title="close the VS Code window and leave the container running"
+							onclick={() => act(p.name, 'close-window')}
+						>
+							{busy[p.name] === 'close-window' ? 'Closing…' : 'Close Window'}
+						</button>
+					{/if}
+					{#if canStart(p)}
+						<!-- Default action: the container without the window. A window
+						     is the extra step, so Open follows it. -->
+						<button
+							class="primary"
+							disabled={isRunning(p.name)}
+							title="start the container only — no VS Code window; it keeps running until Stop"
+							onclick={() => startContainerOnly(p)}
+						>
+							{isRunning(p.name) ? 'Starting…' : 'Start'}
 						</button>
 					{/if}
 					{#if canOpen(p)}
@@ -482,16 +516,6 @@
 							onclick={() => openProject(p)}
 						>
 							{isRunning(p.name) ? 'Opening…' : 'Open'}
-						</button>
-					{/if}
-					{#if canStart(p)}
-						<!-- Open's other half: the container without the window. -->
-						<button
-							disabled={isRunning(p.name)}
-							title="start the container only — no VS Code window; it keeps running until Close"
-							onclick={() => startContainerOnly(p)}
-						>
-							{isRunning(p.name) ? 'Starting…' : 'Start'}
 						</button>
 					{/if}
 					<!-- Pull origin and recreate the container, so a fix already
