@@ -610,17 +610,22 @@ describe("open and close", () => {
     expect(screen.getByRole("button", { name: "Rebuild" })).toBeDisabled();
   });
 
-  it("makes Start the default action and Open the extra step", async () => {
+  it("puts Start first in the row", async () => {
     // Launching the container is what most taps mean; a VS Code window is
-    // opt-in, so Start leads the row and wears the primary style.
+    // opt-in, so Start leads. No button is emphasised: with five actions,
+    // enabled-versus-greyed already says what can be done, and an accent picks
+    // a favourite the row does not have.
     stubAction(project({ state: "absent", container: null }));
     render(Page);
     const start = await screen.findByRole("button", { name: "Start" });
-    const open = await screen.findByRole("button", { name: "Open" });
     const rowButtons = [...start.closest(".actions").querySelectorAll("button")];
-    expect(rowButtons[0]).toBe(start);
-    expect(start).toHaveClass("primary");
-    expect(open).not.toHaveClass("primary");
+    expect(rowButtons.map((b) => b.textContent.trim())).toEqual([
+      "Start",
+      "Open",
+      "Stop",
+      "Close Window",
+      "Rebuild",
+    ]);
   });
 
   it("keeps every action on the row, greyed out where it cannot act", async () => {
@@ -635,26 +640,6 @@ describe("open and close", () => {
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Open" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Rebuild" })).toBeEnabled();
-  });
-
-  it("emphasises Open, not Start, on a container that is already running", async () => {
-    // Start on a running container only reuses what is up, so a highlighted
-    // Start reads as "this is the thing to do" when there is nothing to start.
-    stubAction(project({ state: "running", window_open: false }));
-    render(Page);
-    const start = await screen.findByRole("button", { name: "Start" });
-    const open = screen.getByRole("button", { name: "Open" });
-    expect(start).not.toHaveClass("primary");
-    expect(open).toHaveClass("primary");
-  });
-
-  it("emphasises Start on a stopped container, where it does something", async () => {
-    stubAction(project({ state: "stopped", window_open: false }));
-    render(Page);
-    const start = await screen.findByRole("button", { name: "Start" });
-    const open = screen.getByRole("button", { name: "Open" });
-    expect(start).toHaveClass("primary");
-    expect(open).not.toHaveClass("primary");
   });
 
   it("posts the stop and reports both halves", async () => {

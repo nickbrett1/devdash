@@ -334,9 +334,10 @@ same as a broken one. The `title` says why it is unavailable.
 | stopped | visible | either | `Start` `Open` `Close Window` `Rebuild` |
 | absent | — | either | `Start` `Open` |
 
-`Start` is disabled on a running container — there is nothing to start — which
-is also why the accent moves to `Open` there, the one button that changes
-anything. `Stop` is disabled unless the container is **running**, because that
+No button is emphasised: with every action on every row, enabled-versus-greyed
+already says what can be done, and an accent just picks a favourite the row
+does not have. `Start` is disabled on a running container — there is nothing to
+start. `Stop` is disabled unless the container is **running**, because that
 is the only row with RAM to reclaim; the API still accepts `close` on a stopped
 container (it closes the leftover window and reports `stopped: true` for a stop
 that had nothing to do), but a button named after memory, on a row using none,
@@ -363,12 +364,11 @@ mosh, an agent, or a terminal. It is the right button while the screen is
 locked (a window cannot attach then, but the tailnet still can), and the only
 button that makes sense on a headless Mac.
 
-Two consequences worth knowing. `Start` is the *emphasised* button only when
-there is a container to start; on one that is already running it is greyed out
-— the container is up, so there is nothing to launch — and the accent moves to
-`Open`, the one button that changes anything there. And a container started
-this way keeps running until `Stop`: the Dev Containers extension stops a
-container when its window closes, and there is no window to close.
+Two consequences worth knowing. `Start` is greyed out on a container that is
+already running — it can only reuse what is up — and `Open` is the live action
+there. And a container started this way keeps running until `Stop`: the Dev
+Containers extension stops a container when its window closes, and there is no
+window to close.
 
 The Provision picker carries the same choice as "Open a VS Code window when it
 is ready" — unticked by default, so a new project is built and started without

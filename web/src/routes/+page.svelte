@@ -458,7 +458,6 @@
 				     the thumb hunt for a button that moved, and "not offered"
 				     reads the same as "broken". The title says why. -->
 				<button
-					class:primary={p.state !== 'running'}
 					disabled={p.state === 'running' || isRunning(p.name)}
 					title={p.state === 'running'
 						? 'already running — nothing to start; Open attaches a window'
@@ -468,7 +467,6 @@
 					{isRunning(p.name) ? 'Starting…' : 'Start'}
 				</button>
 				<button
-					class:primary={p.state === 'running' && canOpen(p)}
 					disabled={!canOpen(p) || isRunning(p.name)}
 					title={canOpen(p)
 						? 'open a VS Code window if this project has none (reuses a running container)'
@@ -661,16 +659,6 @@
 	.stamp {
 		font-size: 0.8rem;
 		color: var(--ink-muted);
-	}
-	/* Start is the row's default action and wears the accent. The buttons in a
-	   row belong to ActionList, which styles them itself and knows .warn; the
-	   .primary emphasis is this page's, so it lives here rather than as an
-	   edit to the vendored block — a local edit there is drift that
-	   check-nb-blocks exists to catch. */
-	:global(.actions) button.primary {
-		background: var(--accent-soft);
-		border-color: var(--accent-line);
-		color: var(--accent);
 	}
 	/* The two controls that are the page's own rather than a block's: the
 	   refresh button and the picker's Close. Both are pressed with a thumb. */
