@@ -284,12 +284,6 @@ code {
   cursor: default;
 }
 
-.btn.primary {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
-}
-
 input[type="search"],
 input[type="text"] {
   background: var(--bg-sunken);
