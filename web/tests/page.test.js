@@ -196,7 +196,7 @@ describe("the jobs a phone starts", () => {
         },
       ]);
       render(Page);
-      await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+      await fireEvent.click(await screen.findByRole("button", { name: "Start & Open" }));
       // Open asks for the launch-time check, not for a window: devopen decides
       // whether one is already attached.
       expect(
@@ -251,7 +251,7 @@ describe("the jobs a phone starts", () => {
       },
     ]);
     render(Page);
-    await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Start & Open" }));
     expect(await screen.findByText("open already running for acme")).toBeInTheDocument();
   });
 
@@ -312,7 +312,7 @@ describe("the jobs a phone starts", () => {
         },
       ]);
       render(Page);
-      await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+      await fireEvent.click(await screen.findByRole("button", { name: "Start & Open" }));
 
       // The log renders without waiting a full poll, and the job can be handed
       // to its own browser window.
@@ -484,11 +484,11 @@ describe("reaching a running container", () => {
 });
 
 describe("open and close", () => {
-  it("offers Stop and Open for a project that exists", async () => {
+  it("offers Stop and Open Window for a project that exists", async () => {
     stubAction();
     render(Page);
     expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Window" })).toBeInTheDocument();
   });
 
   it("offers Close Window beside Stop when a window is open", async () => {
@@ -498,9 +498,9 @@ describe("open and close", () => {
     render(Page);
     expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Close Window" })).toBeEnabled();
-    // Open is still on the row, greyed out: the window it would attach
-    // already exists.
-    expect(screen.getByRole("button", { name: "Open" })).toBeDisabled();
+    // Open Window is still on the row, greyed out: the window it would
+    // attach already exists.
+    expect(screen.getByRole("button", { name: "Open Window" })).toBeDisabled();
   });
 
   it("posts close-window and leaves the container out of it", async () => {
@@ -534,7 +534,7 @@ describe("open and close", () => {
     // else — named after RAM it cannot free. The window is dealt with by Open.
     stubAction(project({ state: "stopped", window_open: false }));
     render(Page);
-    expect(await screen.findByRole("button", { name: "Open" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Start & Open" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
   });
 
@@ -555,13 +555,13 @@ describe("open and close", () => {
     expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 
-  it("greys out Open when a running container already has a window", async () => {
-    // Open would only reuse the container and re-focus a window the user can
-    // already see, so the row's live actions are Stop and Close Window.
+  it("greys out Open Window when a running container already has one", async () => {
+    // Open Window would only reuse the container and re-focus a window the
+    // user can already see, so the live actions are Stop and Close Window.
     stubAction(project({ state: "running", window_open: true }));
     render(Page);
     expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Open" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open Window" })).toBeDisabled();
   });
 
   it("keeps Open for a stopped container that still has a window", async () => {
@@ -569,7 +569,7 @@ describe("open and close", () => {
     // is still the useful action, so the button stays.
     stubAction(project({ state: "stopped", window_open: true }));
     render(Page);
-    expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start & Open" })).toBeInTheDocument();
   });
 
   it("offers Open for a running container while the screen is locked", async () => {
@@ -581,28 +581,28 @@ describe("open and close", () => {
     stubAction(project({ state: "running", window_open: false }), {}, 200, true);
     render(Page);
     expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Start" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open Window" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Start" })).toBeDisabled();
   });
 
-  it("keeps Open for a stopped project while the screen is locked", async () => {
+  it("keeps Start & Open for a stopped project while the screen is locked", async () => {
     // Nothing is running, so there is no window to duplicate. This is the case
     // that matters: opening a project from a phone while the Mac is locked.
     stubAction(project({ state: "stopped" }), {}, 200, true);
     render(Page);
-    expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start & Open" })).toBeEnabled();
   });
 
-  it("keeps Open for an absent project while the screen is locked", async () => {
+  it("keeps Start & Open for an absent project while the screen is locked", async () => {
     stubAction(project({ state: "absent", container: null }), {}, 200, true);
     render(Page);
-    expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start & Open" })).toBeEnabled();
   });
 
-  it("offers Open and Start for a project with no container", async () => {
+  it("offers Start & Open and Start for a project with no container", async () => {
     stubAction(project({ state: "absent", container: null }));
     render(Page);
-    expect(await screen.findByRole("button", { name: "Open" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Start & Open" })).toBeEnabled();
     expect(await screen.findByRole("button", { name: "Start" })).toBeEnabled();
     // Nothing to stop, close or rebuild yet — the buttons stay, greyed out.
     expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
@@ -621,7 +621,7 @@ describe("open and close", () => {
     const rowButtons = [...start.closest(".actions").querySelectorAll("button")];
     expect(rowButtons.map((b) => b.textContent.trim())).toEqual([
       "Start",
-      "Open",
+      "Start & Open",
       "Stop",
       "Close Window",
       "Rebuild",
@@ -634,11 +634,11 @@ describe("open and close", () => {
     stubAction(project({ state: "running", window_open: true }));
     render(Page);
     await screen.findByRole("button", { name: "Stop" });
-    for (const name of ["Start", "Open", "Stop", "Close Window", "Rebuild"]) {
+    for (const name of ["Start", "Open Window", "Stop", "Close Window", "Rebuild"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Open" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open Window" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Rebuild" })).toBeEnabled();
   });
 

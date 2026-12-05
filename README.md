@@ -3,7 +3,7 @@
 A phone-sized dashboard for the devcontainers on this machine: which projects
 exist, whether their container is running, which VS Code windows are open, and
 what CI last said about them — plus the two things you actually want from a
-phone, **Open** and **Stop**.
+phone, **Start & Open** and **Stop**.
 
 It is a stdlib-only Python server (`ThreadingHTTPServer`) serving a static
 SvelteKit build, installed as a launchd LaunchAgent and bound to the tailnet.
@@ -212,12 +212,13 @@ state, which is how the two cases were told apart.)
 The page no longer shows a window *count* — work happens over SSH inside the
 container, so how many VS Code windows System Events can see says nothing
 useful. But the ambiguity still matters, because the per-project `window_open`
-flag is what decides whether a running row offers `Open` at all. So
+flag is what decides whether a running row's `Open Window` is enabled. So
 `/api/projects` carries `screen_locked` beside it, read straight from
 `ioreg -n Root -d1` (`CGSSessionScreenIsLocked` / `IOConsoleLocked`, ~50 ms):
 the window list alone cannot tell "nothing is open" from "nobody can see the
-screen", and the probe can. While the screen is locked, `Open` is withheld from
-every *running* row rather than guessed.
+screen", and the probe can. While the screen is locked the window list is
+blind, so `Open Window` is enabled on running rows rather than guessed at —
+see "`Open Window` asks devopen to attach a window only if there is none".
 
 M2's Stop is still best-effort, but for the ordinary reason — a "save your
 changes?" sheet can block a close — not because the LaunchAgent cannot see
@@ -281,7 +282,7 @@ reported independently (`stopped`, `window_closed`) since a "save your changes?"
 sheet can keep the window open while the RAM is reclaimed either way.
 
 `close` also means "stop", never "remove": `docker stop` keeps the container
-and its volumes, so `Open` brings the same container straight back.
+and its volumes, so `Start & Open` brings the same container straight back.
 
 `close-window` is the window half alone — the container keeps running:
 
@@ -319,20 +320,22 @@ below.
 
 ### Which buttons a row offers
 
-Every row carries the same five buttons in the same order — `Start` `Open`
-`Stop` `Close Window` `Rebuild`. What a row cannot do is **greyed out**, not
+Every row carries the same five buttons in the same order — `Start`,
+`Open Window`, `Stop`, `Close Window`, `Rebuild`. The second button reads
+`Start & Open` on a row with no running container, because that is what it does
+there: one job that starts the container and opens a window on it. What a row cannot do is **greyed out**, not
 removed: a row that gains and loses buttons as the 30-second poll changes state
 makes the thumb hunt for a button that moved, and a missing button reads the
 same as a broken one. The `title` says why it is unavailable.
 
 | state | window | screen | clickable |
 |---|---|---|---|
-| running | hidden | unlocked | `Open` `Stop` `Rebuild` |
+| running | hidden | unlocked | `Open Window` `Stop` `Rebuild` |
 | running | visible | unlocked | `Stop` `Close Window` `Rebuild` |
-| running | either | locked | `Open` `Stop` `Rebuild` |
-| stopped | hidden | either | `Start` `Open` `Rebuild` |
-| stopped | visible | either | `Start` `Open` `Close Window` `Rebuild` |
-| absent | — | either | `Start` `Open` |
+| running | either | locked | `Open Window` `Stop` `Rebuild` |
+| stopped | hidden | either | `Start` `Start & Open` `Rebuild` |
+| stopped | visible | either | `Start` `Start & Open` `Close Window` `Rebuild` |
+| absent | — | either | `Start` `Start & Open` |
 
 No button is emphasised: with every action on every row, enabled-versus-greyed
 already says what can be done, and an accent just picks a favourite the row
@@ -365,8 +368,8 @@ locked (a window cannot attach then, but the tailnet still can), and the only
 button that makes sense on a headless Mac.
 
 Two consequences worth knowing. `Start` is greyed out on a container that is
-already running — it can only reuse what is up — and `Open` is the live action
-there. And a container started this way keeps running until `Stop`: the Dev
+already running — it can only reuse what is up — and `Open Window` is the live
+action there. And a container started this way keeps running until `Stop`: the Dev
 Containers extension stops a container when its window closes, and there is no
 window to close.
 
@@ -374,29 +377,32 @@ The Provision picker carries the same choice as "Open a VS Code window when it
 is ready" — unticked by default, so a new project is built and started without
 a window unless the box is ticked.
 
-### `Open` asks devopen to attach a window only if there is none
+### `Open Window` asks devopen to attach a window only if there is none
 
 `running` and `window_open` are different facts, and the UI keeps them apart: a
 container can be up with nothing attached (the Dev Containers extension stops a
 container when its window closes, but a container started by a terminal, or one
 whose stop failed while its window closed, will not), and that container is
-exactly the one worth reopening. So `Open` exists to attach a window, not to
-start a project — it reuses a running container rather than rebuilding it
-(`--fresh` is what rebuilds, and devdash never passes it unless asked).
+exactly the one worth reopening. So on a running container the button says
+`Open Window`: it attaches a window and reuses the container rather than
+rebuilding it (`--fresh` is what rebuilds, and devdash never passes it unless
+asked). On a project with no container the same button says `Start & Open`,
+because there is nothing to attach to — the one job starts the container and
+opens the window on it.
 
-`Open` sends `{"window": "if_missing"}`, and devopen makes that decision at
+Both send `{"window": "if_missing"}`, and devopen makes that decision at
 launch (it checks the live VS Code window titles; see devopen's README). That
 is deliberate: this page's `window_open` is a poll-old snapshot, and using it
-to decide was how a second window could appear — tap Open on the phone seconds
+to decide was how a second window could appear — tap open on the phone seconds
 after opening the project on the Mac, and the list had not caught up yet. The
 snapshot still decides whether the button is *enabled*, because a window
 devdash can see means there is nothing to attach; it no longer decides whether
 the launch happens.
 
-While the screen is locked, every window reads as closed, so `Open` is enabled
-on running rows rather than greyed out — being able to open one from the phone is
+While the screen is locked, every window reads as closed, so `Open Window` is
+enabled on running rows rather than greyed out — being able to open one from the phone is
 the point. devopen's check is blind in exactly the same state, so a window that
-really is already open cannot be seen, and Open opens a second one. That is the
+really is already open cannot be seen, and it opens a second one. That is the
 known cost of the button existing there; `Stop` — or `Close Window`, which keeps the container — cleans up either window.
 
 ### Jobs
@@ -442,7 +448,8 @@ devopen's config carries an authkey, and leaves `fresh`/`clean` off unless the
 body asks for them: every one of devopen's prompts is a question a server
 cannot answer, so it is a parameter with a safe default instead. `window` is
 the same shape: absent means devopen's default (open a window), `false` is the
-headless `Start`, and `"if_missing"` is what the UI's `Open` sends — attach a
+headless `Start`, and `"if_missing"` is what the UI's `Open Window` and
+`Start & Open` send — attach a
 window only when the workspace has none.
 
 With an authkey, that is the whole story — devopen registers non-interactively

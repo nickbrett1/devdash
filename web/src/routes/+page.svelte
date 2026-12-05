@@ -339,6 +339,13 @@
 		startJob(`/api/projects/${encodeURIComponent(p.name)}/open`, { window: false }, p.name);
 	}
 
+	// The same button means two things, so it says which: on a project with no
+	// container it starts one *and* opens a window, on a running container it
+	// only attaches the window (and matches Close Window's wording).
+	function openLabel(p) {
+		return p.state === 'running' ? 'Open Window' : 'Start & Open';
+	}
+
 	// A container with no window is exactly what Start produces, and a running
 	// container whose window devdash can see has nothing left to start.
 	function canStart(p) {
@@ -469,11 +476,13 @@
 				<button
 					disabled={!canOpen(p) || isRunning(p.name)}
 					title={canOpen(p)
-						? 'open a VS Code window if this project has none (reuses a running container)'
+						? (p.state === 'running'
+							? 'open a VS Code window on the running container'
+							: 'start the container and open a VS Code window')
 						: 'a window is already open'}
 					onclick={() => openProject(p)}
 				>
-					{isRunning(p.name) ? 'Opening…' : 'Open'}
+					{isRunning(p.name) ? 'Opening…' : openLabel(p)}
 				</button>
 				<button
 					disabled={p.state !== 'running' || !!busy[p.name]}
