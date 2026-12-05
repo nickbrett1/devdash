@@ -452,87 +452,58 @@
 			{/snippet}
 
 			{#snippet actions(p)}
-				{#if p.state === 'absent'}
-					<!-- Start leads: launching the container is the default, and a
-					     VS Code window is the extra step you ask for explicitly. -->
-					<button
-						class="primary"
-						disabled={isRunning(p.name)}
-						title="start the container only — no VS Code window; it keeps running until Stop"
-						onclick={() => startContainerOnly(p)}
-					>
-						{isRunning(p.name) ? 'Starting…' : 'Start'}
-					</button>
-					<button
-						disabled={isRunning(p.name)}
-						title="start the container and open a VS Code window"
-						onclick={() => openProject(p)}
-					>
-						{isRunning(p.name) ? 'Opening…' : 'Open'}
-					</button>
-				{:else}
-					<!-- Stop only where there is something to reclaim. On a stopped
-					     container it would close a leftover window and nothing else —
-					     a button named after RAM, with no RAM to free. -->
-					{#if p.state === 'running'}
-						<button
-							disabled={!!busy[p.name]}
-							title={p.live_session ? `live: ${p.live_evidence}` : 'stop the container'}
-							onclick={() => act(p.name, 'close')}
-						>
-							{busy[p.name] === 'close' ? 'Stopping…' : 'Stop'}
-						</button>
-					{/if}
-					<!-- The window without the container: the container keeps doing
-					     its work (ssh, mosh, an agent) while the window goes away.
-					     Only offered when devdash can actually see the window — a
-					     blind guess while the screen is locked would just report
-					     "no open window". -->
-					{#if p.window_open}
-						<button
-							disabled={!!busy[p.name]}
-							title="close the VS Code window and leave the container running"
-							onclick={() => act(p.name, 'close-window')}
-						>
-							{busy[p.name] === 'close-window' ? 'Closing…' : 'Close Window'}
-						</button>
-					{/if}
-					{#if canStart(p)}
-						<!-- The default action only while there is a container to start.
-						     On a running one Start can only reuse what is up, so the
-						     emphasis belongs to Open — the one button that changes
-						     anything there. -->
-						<button
-							class:primary={p.state !== 'running'}
-							disabled={isRunning(p.name)}
-							title="start the container only — no VS Code window; it keeps running until Stop"
-							onclick={() => startContainerOnly(p)}
-						>
-							{isRunning(p.name) ? 'Starting…' : 'Start'}
-						</button>
-					{/if}
-					{#if canOpen(p)}
-						<button
-							class:primary={p.state === 'running'}
-							disabled={isRunning(p.name)}
-							title="open a VS Code window if this project has none (reuses a running container)"
-							onclick={() => openProject(p)}
-						>
-							{isRunning(p.name) ? 'Opening…' : 'Open'}
-						</button>
-					{/if}
-					<!-- Pull origin and recreate the container, so a fix already
-					     pushed to GitHub lands in the running devcontainer. Shown
-					     even while the window is open, which is exactly when you
-					     need it. -->
-					<button
-						disabled={isRunning(p.name)}
-						title="pull origin, then recreate the container"
-						onclick={() => rebuild(p.name)}
-					>
-						{isRunning(p.name) ? 'Rebuilding…' : 'Rebuild'}
-					</button>
-				{/if}
+				<!-- One button per action, in the same place on every row: what
+				     cannot be done here is greyed out rather than removed. A row
+				     that gains and loses buttons as the poll changes state makes
+				     the thumb hunt for a button that moved, and "not offered"
+				     reads the same as "broken". The title says why. -->
+				<button
+					class:primary={p.state !== 'running'}
+					disabled={p.state === 'running' || isRunning(p.name)}
+					title={p.state === 'running'
+						? 'already running — nothing to start; Open attaches a window'
+						: 'start the container only — no VS Code window; it keeps running until Stop'}
+					onclick={() => startContainerOnly(p)}
+				>
+					{isRunning(p.name) ? 'Starting…' : 'Start'}
+				</button>
+				<button
+					class:primary={p.state === 'running' && canOpen(p)}
+					disabled={!canOpen(p) || isRunning(p.name)}
+					title={canOpen(p)
+						? 'open a VS Code window if this project has none (reuses a running container)'
+						: 'a window is already open'}
+					onclick={() => openProject(p)}
+				>
+					{isRunning(p.name) ? 'Opening…' : 'Open'}
+				</button>
+				<button
+					disabled={p.state !== 'running' || !!busy[p.name]}
+					title={p.state === 'running'
+						? (p.live_session ? `live: ${p.live_evidence}` : 'stop the container')
+						: 'not running — nothing to stop'}
+					onclick={() => act(p.name, 'close')}
+				>
+					{busy[p.name] === 'close' ? 'Stopping…' : 'Stop'}
+				</button>
+				<button
+					disabled={!p.window_open || !!busy[p.name]}
+					title={p.window_open
+						? 'close the VS Code window and leave the container running'
+						: 'no window open that devdash can see'}
+					onclick={() => act(p.name, 'close-window')}
+				>
+					{busy[p.name] === 'close-window' ? 'Closing…' : 'Close Window'}
+				</button>
+				<button
+					disabled={p.state === 'absent' || isRunning(p.name)}
+					title={p.state === 'absent'
+						? 'no container yet — Start builds it'
+						: 'pull origin, then recreate the container'}
+					onclick={() => rebuild(p.name)}
+				>
+					{isRunning(p.name) ? 'Rebuilding…' : 'Rebuild'}
+				</button>
 				{#if offer[p.name]}
 					<button class="warn" disabled={!!busy[p.name]} onclick={() => act(p.name, 'close', { force: true })}>
 						Force stop

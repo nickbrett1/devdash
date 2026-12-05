@@ -317,31 +317,41 @@ when the container has no authkey; this endpoint is the manual retry for a row
 that is not on the tailnet after an open has finished. See "The Tailscale gate"
 below.
 
-### Which button a row offers
+### Which buttons a row offers
 
-| state | window | screen | buttons |
+Every row carries the same five buttons in the same order — `Start` `Open`
+`Stop` `Close Window` `Rebuild`. What a row cannot do is **greyed out**, not
+removed: a row that gains and loses buttons as the 30-second poll changes state
+makes the thumb hunt for a button that moved, and a missing button reads the
+same as a broken one. The `title` says why it is unavailable.
+
+| state | window | screen | clickable |
 |---|---|---|---|
-| running | hidden | unlocked | `Stop` `Start` `Open` |
-| running | visible | unlocked | `Stop` `Close Window` |
-| running | either | locked | `Stop` `Start` `Open` |
-| stopped | hidden | either | `Start` `Open` |
-| stopped | visible | either | `Start` `Open` `Close Window` |
+| running | hidden | unlocked | `Open` `Stop` `Rebuild` |
+| running | visible | unlocked | `Stop` `Close Window` `Rebuild` |
+| running | either | locked | `Open` `Stop` `Rebuild` |
+| stopped | hidden | either | `Start` `Open` `Rebuild` |
+| stopped | visible | either | `Start` `Open` `Close Window` `Rebuild` |
 | absent | — | either | `Start` `Open` |
 
-`Stop` appears only on a **running** container, because that is the only row
-with RAM to reclaim. The API still accepts `close` on a stopped container — it
-closes the leftover window and reports `stopped: true` for a stop that had
-nothing to do — but the UI does not offer it: a button named after memory, on a
-row using none, is a promise it cannot keep.
+`Start` is disabled on a running container — there is nothing to start — which
+is also why the accent moves to `Open` there, the one button that changes
+anything. `Stop` is disabled unless the container is **running**, because that
+is the only row with RAM to reclaim; the API still accepts `close` on a stopped
+container (it closes the leftover window and reports `stopped: true` for a stop
+that had nothing to do), but a button named after memory, on a row using none,
+is a promise it cannot keep. `Rebuild` is disabled with no container to
+recreate.
 
 `Close Window` is the other half on its own: it closes the VS Code window and
 leaves the container running, for when the window is in the way but the
-container's ssh/mosh/agent work is not. It appears whenever devdash can *see* a
-window, on a running or stopped container alike (a stale window outliving its
-container is exactly a case worth dismissing). It carries no live-session veto:
-a live session lives in the container, and the container survives. While the
-screen is locked no window is visible, so the button is withheld rather than
-offered as a guess that would only answer "no open window for this workspace".
+container's ssh/mosh/agent work is not. It is enabled whenever devdash can
+*see* a window, on a running or stopped container alike (a stale window
+outliving its container is exactly a case worth dismissing). It carries no
+live-session veto: a live session lives in the container, and the container
+survives. While the screen is locked no window is visible, so it is greyed out
+rather than offered as a guess that would only answer "no open window for this
+workspace".
 
 ### `Start`: the container without a window (the default)
 
@@ -354,14 +364,11 @@ locked (a window cannot attach then, but the tailnet still can), and the only
 button that makes sense on a headless Mac.
 
 Two consequences worth knowing. `Start` is the *emphasised* button only when
-there is a container to start; on one that is already running it can only reuse
-what is up, so the accent moves to `Open`, the one button that changes anything
-there. `Start` is offered on a running container
-whose window is not visible — that is exactly the container a phone may want to
-use without attaching a window — but not on one that already has a window,
-where it would only reuse what is there. And a container started this way
-keeps running until `Stop`: the Dev Containers extension stops a container
-when its window closes, and there is no window to close.
+there is a container to start; on one that is already running it is greyed out
+— the container is up, so there is nothing to launch — and the accent moves to
+`Open`, the one button that changes anything there. And a container started
+this way keeps running until `Stop`: the Dev Containers extension stops a
+container when its window closes, and there is no window to close.
 
 The Provision picker carries the same choice as "Open a VS Code window when it
 is ready" — unticked by default, so a new project is built and started without
@@ -382,12 +389,12 @@ launch (it checks the live VS Code window titles; see devopen's README). That
 is deliberate: this page's `window_open` is a poll-old snapshot, and using it
 to decide was how a second window could appear — tap Open on the phone seconds
 after opening the project on the Mac, and the list had not caught up yet. The
-snapshot still decides whether the button is *offered*, because a window
+snapshot still decides whether the button is *enabled*, because a window
 devdash can see means there is nothing to attach; it no longer decides whether
 the launch happens.
 
-While the screen is locked, every window reads as closed, so `Open` is offered
-on running rows rather than withheld — being able to open one from the phone is
+While the screen is locked, every window reads as closed, so `Open` is enabled
+on running rows rather than greyed out — being able to open one from the phone is
 the point. devopen's check is blind in exactly the same state, so a window that
 really is already open cannot be seen, and Open opens a second one. That is the
 known cost of the button existing there; `Stop` — or `Close Window`, which keeps the container — cleans up either window.
