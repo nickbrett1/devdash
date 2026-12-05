@@ -52,28 +52,19 @@ RUN if [ -d "$HOME/.oh-my-zsh" ]; then rm -rf "$HOME/.oh-my-zsh"; fi \
 # .../download/v1.62.0/goose-<arch>-unknown-linux-gnu.tar.bz2 returned 404 and
 # failed the whole image build. Probe the newest tag first, then fall back to
 # the movable `stable` tag, which always points at a release with CLI binaries.
-RUN set -eu; \
-    GOOSE_ARCH="$(uname -m | sed 's/arm64/aarch64/')"; \
-    GOOSE_ASSET="goose-${GOOSE_ARCH}-unknown-linux-gnu.tar.bz2"; \
-    GOOSE_TAG="$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 https://api.github.com/repos/aaif-goose/goose/releases/latest \
-        | sed -n 's/.*"tag_name": "\([^"]*\)".*/\1/p' || true)"; \
-    if [ -z "$GOOSE_TAG" ]; then echo "WARN: could not resolve latest goose tag; using 'stable'"; fi; \
-    rm -f /tmp/goose.tar.bz2; \
-    for TAG in ${GOOSE_TAG:-} stable; do \
-        echo "Trying goose ${TAG} (${GOOSE_ARCH})..."; \
-        if curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 -o /tmp/goose.tar.bz2 \
-                "https://github.com/aaif-goose/goose/releases/download/${TAG}/${GOOSE_ASSET}"; then \
-            GOOSE_TAG="$TAG"; break; \
-        fi; \
-        echo "WARN: ${TAG} has no ${GOOSE_ASSET}; trying the next tag"; \
-    done; \
-    [ -s /tmp/goose.tar.bz2 ] || { echo "ERROR: no goose release provides ${GOOSE_ASSET}"; exit 1; }; \
-    echo "Installing goose ${GOOSE_TAG} (${GOOSE_ARCH})..."; \
-    mkdir -p /tmp/goose-extract; \
-    tar -xjf /tmp/goose.tar.bz2 -C /tmp/goose-extract; \
-    install -m 0755 /tmp/goose-extract/goose "$HOME/.local/bin/goose"; \
-    "$HOME/.local/bin/goose" --version; \
-    rm -rf /tmp/goose.tar.bz2 /tmp/goose-extract
+RUN GOOSE_ARCH="$(uname -m | sed 's/arm64/aarch64/')" \
+    && GOOSE_ASSET="goose-${GOOSE_ARCH}-unknown-linux-gnu.tar.bz2" \
+    && GOOSE_TAG="$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 https://api.github.com/repos/aaif-goose/goose/releases/latest | sed -n 's/.*"tag_name": "\([^"]*\)".*/\1/p' || true)" \
+    && if [ -z "$GOOSE_TAG" ]; then echo "WARN: could not resolve latest goose tag; using 'stable'"; fi \
+    && rm -f /tmp/goose.tar.bz2 \
+    && for TAG in ${GOOSE_TAG:-} stable; do echo "Trying goose ${TAG} (${GOOSE_ARCH})..."; if curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 -o /tmp/goose.tar.bz2 "https://github.com/aaif-goose/goose/releases/download/${TAG}/${GOOSE_ASSET}"; then GOOSE_TAG="$TAG"; break; fi; echo "WARN: ${TAG} has no ${GOOSE_ASSET}; trying the next tag"; done \
+    && [ -s /tmp/goose.tar.bz2 ] || { echo "ERROR: no goose release provides ${GOOSE_ASSET}"; exit 1; } \
+    && echo "Installing goose ${GOOSE_TAG} (${GOOSE_ARCH})..." \
+    && mkdir -p /tmp/goose-extract \
+    && tar -xjf /tmp/goose.tar.bz2 -C /tmp/goose-extract \
+    && install -m 0755 /tmp/goose-extract/goose "$HOME/.local/bin/goose" \
+    && "$HOME/.local/bin/goose" --version \
+    && rm -rf /tmp/goose.tar.bz2 /tmp/goose-extract
 
 # Put the locally installed tools on PATH for the non-root user
 ENV PATH="$USER_HOME_DIR/.local/bin:$PATH"
