@@ -618,6 +618,26 @@ describe("open and close", () => {
     expect(open).not.toHaveClass("primary");
   });
 
+  it("emphasises Open, not Start, on a container that is already running", async () => {
+    // Start on a running container only reuses what is up, so a highlighted
+    // Start reads as "this is the thing to do" when there is nothing to start.
+    stubAction(project({ state: "running", window_open: false }));
+    render(Page);
+    const start = await screen.findByRole("button", { name: "Start" });
+    const open = screen.getByRole("button", { name: "Open" });
+    expect(start).not.toHaveClass("primary");
+    expect(open).toHaveClass("primary");
+  });
+
+  it("emphasises Start on a stopped container, where it does something", async () => {
+    stubAction(project({ state: "stopped", window_open: false }));
+    render(Page);
+    const start = await screen.findByRole("button", { name: "Start" });
+    const open = screen.getByRole("button", { name: "Open" });
+    expect(start).toHaveClass("primary");
+    expect(open).not.toHaveClass("primary");
+  });
+
   it("posts the stop and reports both halves", async () => {
     const calls = stubAction(project(), { name: "acme", stopped: true, window_closed: false });
     render(Page);

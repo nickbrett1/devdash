@@ -498,10 +498,12 @@
 						</button>
 					{/if}
 					{#if canStart(p)}
-						<!-- Default action: the container without the window. A window
-						     is the extra step, so Open follows it. -->
+						<!-- The default action only while there is a container to start.
+						     On a running one Start can only reuse what is up, so the
+						     emphasis belongs to Open — the one button that changes
+						     anything there. -->
 						<button
-							class="primary"
+							class:primary={p.state !== 'running'}
 							disabled={isRunning(p.name)}
 							title="start the container only — no VS Code window; it keeps running until Stop"
 							onclick={() => startContainerOnly(p)}
@@ -511,6 +513,7 @@
 					{/if}
 					{#if canOpen(p)}
 						<button
+							class:primary={p.state === 'running'}
 							disabled={isRunning(p.name)}
 							title="open a VS Code window if this project has none (reuses a running container)"
 							onclick={() => openProject(p)}

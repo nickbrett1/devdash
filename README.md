@@ -353,7 +353,10 @@ mosh, an agent, or a terminal. It is the right button while the screen is
 locked (a window cannot attach then, but the tailnet still can), and the only
 button that makes sense on a headless Mac.
 
-Two consequences worth knowing. `Start` is offered on a running container
+Two consequences worth knowing. `Start` is the *emphasised* button only when
+there is a container to start; on one that is already running it can only reuse
+what is up, so the accent moves to `Open`, the one button that changes anything
+there. `Start` is offered on a running container
 whose window is not visible — that is exactly the container a phone may want to
 use without attaching a window — but not on one that already has a window,
 where it would only reuse what is there. And a container started this way
