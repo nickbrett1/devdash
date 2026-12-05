@@ -56,6 +56,9 @@ def _run_job(fn, on_log, on_attention, body, query):
             on_attention=on_attention,
             fresh=_flag("fresh", body, query, default=None),
             clean=_flag("clean", body, query, default=None),
+            # Absent means devopen's default (open a window); false is the
+            # headless start, exposed as Start in the UI.
+            window=_flag("window", body, query, default=None),
         )
     finally:
         projects.invalidate()

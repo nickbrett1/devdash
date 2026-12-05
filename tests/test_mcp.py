@@ -135,6 +135,17 @@ def test_open_starts_a_job(monkeypatch):
     assert seen == {"name": "acme", "fresh": False}
 
 
+def test_open_can_ask_for_no_window(monkeypatch):
+    """An agent that only needs the container (ssh, mosh, a job) says
+    window=false; an omitted flag leaves devopen's default in charge."""
+    seen = []
+    monkeypatch.setattr(actions, "open_project",
+                        lambda name, **kw: seen.append(kw.get("window")) or {})
+    tool_call("open_project", {"name": "acme"})
+    tool_call("open_project", {"name": "acme", "window": False})
+    assert seen == [None, False]
+
+
 def test_rebuild_asks_for_fresh(monkeypatch):
     seen = {}
     monkeypatch.setattr(actions, "open_project",

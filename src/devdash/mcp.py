@@ -112,12 +112,13 @@ def _job_line(snap):
 # shows the list the build just changed.
 
 
-def _open_runner(name, fresh):
+def _open_runner(name, fresh, window=None):
     """The job body for open/rebuild: run devopen, then drop the cached list —
     including on failure, where half a container may be up."""
     def run(on_log, on_attention):
         try:
-            return actions.open_project(name, fresh=fresh, on_log=on_log,
+            return actions.open_project(name, fresh=fresh, window=window,
+                                        on_log=on_log,
                                         on_attention=on_attention)
         finally:
             projects.invalidate()
@@ -153,8 +154,11 @@ def _tool_get_job(args, cfg):
 
 def _tool_open_project(args, cfg):
     name = args["name"]
-    snapshot, already = jobs.start_unique("open", name,
-                                          _open_runner(name, bool(args.get("fresh"))))
+    window = args.get("window")
+    snapshot, already = jobs.start_unique(
+        "open", name,
+        _open_runner(name, bool(args.get("fresh")),
+                     window=None if window is None else bool(window)))
     text = _job_line(snapshot)
     if already:
         text = f"{name} is already being opened; following the existing job. " + text
@@ -275,7 +279,9 @@ _TOOLS = [
         title="Open a project",
         description=(
             "Start a project's container and open a VS Code window on it, or "
-            "attach a window to one already running. Not destructive. Returns a "
+            "attach a window to one already running. Set window=false to start "
+            "the container without opening a window (for ssh/mosh/agents, or "
+            "when the Mac's display is unavailable). Not destructive. Returns a "
             "job_id to follow with get_job."
         ),
         input_schema={
@@ -284,6 +290,15 @@ _TOOLS = [
                 "name": {"type": "string", "description": "Project name, from list_projects."},
                 "fresh": {"type": "boolean", "default": False,
                           "description": "Recreate the container instead of reusing it."},
+                "window": {
+                    "type": "boolean", "default": True,
+                    "description": (
+                        "Open a VS Code window on the Mac. Set false to start the "
+                        "container only — the right choice when the display is "
+                        "locked, or when the container is wanted for ssh/mosh/agents. "
+                        "A container started this way keeps running until close_project."
+                    ),
+                },
             },
             "required": ["name"],
             "additionalProperties": False,

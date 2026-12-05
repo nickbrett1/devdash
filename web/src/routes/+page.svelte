@@ -98,6 +98,9 @@
 	let repos = $state(null);
 	let reposError = $state('');
 	let repoFilter = $state('');
+	// Provision normally opens the window it just built. Off means start the
+	// container only — same option as Start on an existing project.
+	let provisionWindow = $state(true);
 	let pickerOpen = $state(false);
 
 	async function load() {
@@ -329,6 +332,21 @@
 		startJob(`/api/projects/${encodeURIComponent(p.name)}/open`, {}, p.name);
 	}
 
+	// Start is Open without the window: the container comes up (devcontainer
+	// up, postStart, tailscale, sshd) and nothing is opened on the Mac. That is
+	// the right call while the screen is locked — a window cannot attach then,
+	// but ssh/mosh can — and when the container is only wanted for an agent.
+	// It also keeps running until Close: no window means no window-close stop.
+	function startContainerOnly(p) {
+		startJob(`/api/projects/${encodeURIComponent(p.name)}/open`, { window: false }, p.name);
+	}
+
+	// A container with no window is exactly what Start produces, and a running
+	// container whose window devdash can see has nothing left to start.
+	function canStart(p) {
+		return p.state !== 'running' || !p.window_open;
+	}
+
 	// Register is a job like the others: it drives the tailscale login, waits
 	// for the tailnet, then starts the agent — so it lands in the job view,
 	// whose attention link is the tap target the phone needs.
@@ -440,6 +458,13 @@
 					<button disabled={isRunning(p.name)} onclick={() => openProject(p)}>
 						{isRunning(p.name) ? 'Opening…' : 'Open'}
 					</button>
+					<button
+						disabled={isRunning(p.name)}
+						title="start the container only — no VS Code window; it keeps running until Close"
+						onclick={() => startContainerOnly(p)}
+					>
+						{isRunning(p.name) ? 'Starting…' : 'Start'}
+					</button>
 				{:else}
 					<!-- Close only where there is something to reclaim. On a stopped
 					     container it would close a leftover window and nothing else —
@@ -460,6 +485,16 @@
 							onclick={() => openProject(p)}
 						>
 							{isRunning(p.name) ? 'Opening…' : 'Open'}
+						</button>
+					{/if}
+					{#if canStart(p)}
+						<!-- Open's other half: the container without the window. -->
+						<button
+							disabled={isRunning(p.name)}
+							title="start the container only — no VS Code window; it keeps running until Close"
+							onclick={() => startContainerOnly(p)}
+						>
+							{isRunning(p.name) ? 'Starting…' : 'Start'}
 						</button>
 					{/if}
 					<!-- Pull origin and recreate the container, so a fix already
@@ -512,13 +547,17 @@
 			<p class="muted">Loading repositories…</p>
 		{:else}
 			<input type="search" bind:value={repoFilter} placeholder="Filter repositories…" />
+			<label class="muted provision-window">
+				<input type="checkbox" bind:checked={provisionWindow} />
+				Open a VS Code window when it is ready
+			</label>
 			<ActionList items={repoRows} emptyMessage="Nothing here that has no workspace yet.">
 				{#snippet actions(row)}
 					<button
 						disabled={isRunning(row.name)}
 						onclick={() => {
 							pickerOpen = false;
-							startJob('/api/provision', { repo: row.name }, row.name);
+							startJob('/api/provision', { repo: row.name, window: provisionWindow }, row.name);
 						}}
 					>
 						{isRunning(row.name) ? 'Cloning…' : 'Provision'}
@@ -612,6 +651,13 @@
 		margin: 0;
 		letter-spacing: -0.01em;
 	}
+	.provision-window {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0.5rem 0 0.75rem;
+	}
+
 	.refresh {
 		display: flex;
 		align-items: center;

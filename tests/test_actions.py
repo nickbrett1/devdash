@@ -181,6 +181,30 @@ def test_open_threads_fresh_and_clean_through(rows, monkeypatch):
     assert seen["fresh"] is True and seen["clean"] is True
 
 
+def test_start_passes_open_window_false_and_reports_container_only(rows, monkeypatch):
+    """Start is Open without the window. devdash must not fake it by opening
+    and then closing a window — devopen takes the decision, and the result says
+    there is no URI so nothing claims one."""
+    seen = {}
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: seen.update(kw) or None)
+    out = actions.open_project("acme", window=False)
+    assert seen["open_window"] is False
+    assert out["uri"] is None
+    assert out["started_only"] is True
+
+
+def test_open_leaves_devopens_window_default_alone(rows, monkeypatch):
+    """When no caller asks, open_window is not in the call at all — the default
+    is devopen's to hold, not devdash's to restate."""
+    seen = {}
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: seen.update(kw) or "uri")
+    actions.open_project("acme")
+    assert "open_window" not in seen
+    assert "started_only" not in actions.open_project("acme")
+
+
 def test_open_collects_the_log_instead_of_printing_it(rows, monkeypatch):
     """Under launchd there is no terminal; the tail of devopen's output is the
     only thing that can explain a slow or failed open to the phone."""

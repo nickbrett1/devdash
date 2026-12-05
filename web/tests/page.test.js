@@ -209,6 +209,28 @@ describe("the jobs a phone starts", () => {
     }
   });
 
+  it("starts a container without a window from Start", async () => {
+    // Start is Open's headless half: the same route, with window:false. It is
+    // what the phone uses while the Mac's screen is locked, when a window
+    // cannot attach but ssh/mosh still can.
+    const calls = stubRoutes([
+      {
+        key: "GET /api/projects",
+        body: { projects: [project({ state: "absent", container: null })], window_titles: 0 },
+      },
+      { key: "GET /api/status", body: STATUS },
+      {
+        key: "POST /api/projects/acme/open",
+        status: 202,
+        body: { job_id: "j3", kind: "open", target: "acme", state: "running", log: [] },
+      },
+    ]);
+    render(Page);
+    await fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    const post = calls.find((c) => c.key === "POST /api/projects/acme/open");
+    expect(post.body).toEqual({ window: false });
+  });
+
   it("says so when the server refuses a second job for the same target", async () => {
     stubRoutes([
       {
@@ -245,7 +267,7 @@ describe("the jobs a phone starts", () => {
       render(Page);
       await fireEvent.click(await screen.findByRole("button", { name: "Provision" }));
       const post = calls.find((c) => c.key === "POST /api/provision");
-      expect(post.body).toEqual({ repo: "nickbrett1/greenfield" });
+      expect(post.body).toEqual({ repo: "nickbrett1/greenfield", window: true });
       expect(await screen.findByText(/provision nickbrett1\/greenfield/)).toBeInTheDocument();
     } finally {
       window.history.pushState({}, "", "/");

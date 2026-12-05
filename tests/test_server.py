@@ -247,6 +247,22 @@ def test_open_passes_fresh_and_clean_only_when_asked(live, monkeypatch):
     assert seen == [(None, None), (True, None)]
 
 
+def test_open_can_start_a_container_without_a_window(live, monkeypatch):
+    """`window: false` is the headless start: the container comes up and
+    nothing is opened on the Mac. An absent flag must stay absent rather than
+    turn into False, or every ordinary open would lose its window."""
+    seen = []
+    monkeypatch.setattr(actions, "open_project",
+                        lambda name, window=None, on_log=None, **kw:
+                        seen.append(window) or {"name": name, "uri": None,
+                                                "started_only": window is False})
+    wait_for_job(live, json.loads(post(live, "/api/projects/acme/open", None)[2])["job_id"])
+    body = json.loads(post(live, "/api/projects/acme/open", {"window": False})[2])
+    done = wait_for_job(live, body["job_id"])
+    assert seen == [None, False]
+    assert done["result"]["started_only"] is True
+
+
 def test_a_second_open_for_the_same_target_is_409(live, monkeypatch):
     """Not queued: a second `devcontainer up` on the same workspace would fight
     the first for the same container name."""

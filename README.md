@@ -309,11 +309,11 @@ below.
 
 | state | window | screen | buttons |
 |---|---|---|---|
-| running | hidden | unlocked | `Close` `Open` |
+| running | hidden | unlocked | `Close` `Open` `Start` |
 | running | visible | unlocked | `Close` |
-| running | either | locked | `Close` |
-| stopped | either | either | `Open` |
-| absent | — | either | `Open` |
+| running | either | locked | `Close` `Start` |
+| stopped | either | either | `Open` `Start` |
+| absent | — | either | `Open` `Start` |
 
 `Close` appears only on a **running** container, because that is the only row
 with RAM to reclaim. The API still accepts `close` on a stopped container — it
@@ -321,6 +321,26 @@ closes the leftover window and reports `stopped: true` for a stop that had
 nothing to do — but the UI does not offer it: a button named after memory, on a
 row using none, is a promise it cannot keep. A stale window is dealt with by
 `Open`, which starts the container and attaches one anyway.
+
+### `Start`: the container without a window
+
+`Start` is `Open`'s headless half — the same `open` call with `{"window":
+false}`, which devopen answers by running everything up to and including
+postStart, tailscale, sshd and the `mosh-ready` line, then not launching VS
+Code. Nothing is opened on the Mac; the container is left running for ssh,
+mosh, an agent, or a terminal. It is the right button while the screen is
+locked (a window cannot attach then, but the tailnet still can), and the only
+button that makes sense on a headless Mac.
+
+Two consequences worth knowing. `Start` is offered on a running container
+whose window is not visible — that is exactly the container a phone may want to
+use without attaching a window — but not on one that already has a window,
+where it would only reuse what is there. And a container started this way
+keeps running until `Close`: the Dev Containers extension stops a container
+when its window closes, and there is no window to close.
+
+The Provision picker carries the same choice as "Open a VS Code window when it
+is ready" — unticked, a new project is built and started without a window.
 
 ### Why `Open` is hidden on a running container that already has a window
 
@@ -388,7 +408,9 @@ difference is that it takes a *repository* rather than a project, because the
 project does not exist yet). It registers the container on Tailscale whenever
 devopen's config carries an authkey, and leaves `fresh`/`clean` off unless the
 body asks for them: every one of devopen's prompts is a question a server
-cannot answer, so it is a parameter with a safe default instead.
+cannot answer, so it is a parameter with a safe default instead. `window` is
+the same shape: absent means devopen's default (open a window), `false` is the
+headless `Start`.
 
 With an authkey, that is the whole story — devopen registers non-interactively
 before it opens the window. Without one, `open`/`provision` do not skip the

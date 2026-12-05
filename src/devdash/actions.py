@@ -110,8 +110,15 @@ def close_project(name, force=False):
             "container": container, "detail": detail}
 
 
-def open_project(name, fresh=None, clean=None, on_log=None, on_attention=None):
+def open_project(name, fresh=None, clean=None, window=None, on_log=None,
+                 on_attention=None):
     """Clone if needed, `devcontainer up`, and open the window.
+
+    `window=False` starts or reuses the container *without* opening a VS Code
+    window — devopen's `open_window=False`. That is the right call from a
+    phone when the Mac's display is asleep or locked, or when the container is
+    wanted only so ssh/mosh/agents can reach it. The container then keeps
+    running until Close (there is no window whose closing would stop it).
 
     devopen's open_repo already does all of this — including cloning when the
     workspace is missing, which is why M3's provision flow is mostly a matter
@@ -124,15 +131,18 @@ def open_project(name, fresh=None, clean=None, on_log=None, on_attention=None):
     lines, collect = _log_collector()
     sink = on_log or collect
     uri = _open(row["name"], _workspaces_dir(row), sink,
-                fresh=fresh, clean=clean)
+                fresh=fresh, clean=clean, window=window)
     result = {"name": name, "uri": uri, "log": lines}
+    if window is False:
+        result["started_only"] = True
     tail = tailscale_gate(name, sink, on_attention)
     if tail is not None:
         result["tailscale"] = tail
     return result
 
 
-def provision(repo, on_log, fresh=None, clean=None, on_attention=None):
+def provision(repo, on_log, fresh=None, clean=None, window=None,
+              on_attention=None):
     """Clone, build and open a repo that has no workspace here yet.
 
     The only real difference from `open_project` is the *input*: a repository
@@ -151,8 +161,11 @@ def provision(repo, on_log, fresh=None, clean=None, on_attention=None):
 
     cfg = reap_config.load()
     workspaces = cfg.get("workspaces_dir")
-    uri = _open(expanded, workspaces, on_log, fresh=fresh, clean=clean)
+    uri = _open(expanded, workspaces, on_log, fresh=fresh, clean=clean,
+                window=window)
     result = {"name": name, "repo": expanded, "uri": uri}
+    if window is False:
+        result["started_only"] = True
     tail = tailscale_gate(name, on_log, on_attention)
     if tail is not None:
         result["tailscale"] = tail
@@ -489,13 +502,21 @@ def _container_for(name):
     return None
 
 
-def _open(repo_ref, workspaces_dir, on_log, fresh=None, clean=None):
-    """The one call into devopen, shared by open and provision."""
+def _open(repo_ref, workspaces_dir, on_log, fresh=None, clean=None,
+          window=None):
+    """The one call into devopen, shared by open and provision.
+
+    `window=None` keeps devopen's default (open a window); `False` is the
+    headless start. It is passed as `open_window`, devopen's own name for the
+    decision — devdash does not re-implement it.
+    """
     opts = dict(SAFE)
     if fresh is not None:
         opts["fresh"] = bool(fresh)
     if clean is not None:
         opts["clean"] = bool(clean)
+    if window is not None:
+        opts["open_window"] = bool(window)
     try:
         return opener.open_repo(
             repo_ref,
