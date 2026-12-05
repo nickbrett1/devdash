@@ -17,21 +17,16 @@
 
 	let projects = $state([]);
 	let status = $state(null);
-	// While the Mac's screen is locked, System Events reports every process
-	// with zero windows and no error, so a running project's `window_open` flag
-	// is not a fact. Open is still hidden for a running container then.
-	let screenLocked = $state(false);
-
 	// Open puts a window on the Mac, so the only thing it can get wrong is
-	// adding a second one. A stopped or absent project has no container, so
-	// there is nothing to duplicate and the button always stands — including
-	// while the screen is locked, which is exactly when opening from a phone is
-	// the point. A *running* container is the case to be careful with: hide it
-	// if devdash can see the window, and hide it while the screen is locked,
-	// when every window reads as closed whether or not it is.
+	// adding a second one. It no longer has to guess: Open asks devopen for
+	// `window: 'if_missing'`, and devopen checks for a window at launch time —
+	// so a stale `window_open` snapshot (the list polls every 30s) cannot stack
+	// one. Hide Open only when devdash can *see* a window on a running
+	// container; while the screen is locked nothing is visible, and the
+	// launch-time check is the best available answer.
 	function canOpen(p) {
 		if (p.state !== 'running') return true;
-		return !screenLocked && !p.window_open;
+		return !p.window_open;
 	}
 	let error = $state('');
 	let loading = $state(true);
@@ -119,7 +114,6 @@
 			}
 			const body = await p.json();
 			projects = body.projects || [];
-			screenLocked = !!body.screen_locked;
 			status = await s.json();
 			error = '';
 			updated = new Date();
@@ -328,8 +322,11 @@
 		}
 	}
 
+	// 'if_missing', not true: Open means "attach a window", and devopen decides
+	// at launch whether one is already there. The page's window_open flag is a
+	// poll-old snapshot, which is how a second window used to appear.
 	function openProject(p) {
-		startJob(`/api/projects/${encodeURIComponent(p.name)}/open`, {}, p.name);
+		startJob(`/api/projects/${encodeURIComponent(p.name)}/open`, { window: 'if_missing' }, p.name);
 	}
 
 	// Start is Open without the window: the container comes up (devcontainer
@@ -481,7 +478,7 @@
 					{#if canOpen(p)}
 						<button
 							disabled={isRunning(p.name)}
-							title="reopen and open a VS Code window (reuses a running container)"
+							title="open a VS Code window if this project has none (reuses a running container)"
 							onclick={() => openProject(p)}
 						>
 							{isRunning(p.name) ? 'Opening…' : 'Open'}

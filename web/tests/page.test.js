@@ -197,8 +197,14 @@ describe("the jobs a phone starts", () => {
       ]);
       render(Page);
       await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+      // Open asks for the launch-time check, not for a window: devopen decides
+      // whether one is already attached.
       expect(
-        calls.some((c) => c.key === "POST /api/projects/acme/open" && JSON.stringify(c.body) === "{}"),
+        calls.some(
+          (c) =>
+            c.key === "POST /api/projects/acme/open" &&
+            JSON.stringify(c.body) === JSON.stringify({ window: "if_missing" }),
+        ),
       ).toBe(true);
 
       await vi.advanceTimersByTimeAsync(1100);
@@ -527,14 +533,17 @@ describe("open and close", () => {
     expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 
-  it("hides Open for a running container while the screen is locked", async () => {
-    // Every window reads as closed while the screen is locked, so devdash
-    // cannot tell whether one is already open — it declines to guess rather
-    // than stack a second window nobody can see.
+  it("offers Open for a running container while the screen is locked", async () => {
+    // Every window reads as closed while the screen is locked, which used to
+    // make Open a guess. It is not any more: the button sends if_missing and
+    // devopen checks at launch. The phone gets its window; a window that is
+    // already there (and invisible to System Events right now) is the known
+    // cost of being able to open one at all.
     stubAction(project({ state: "running", window_open: false }), {}, 200, true);
     render(Page);
     expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start" })).toBeInTheDocument();
   });
 
   it("keeps Open for a stopped project while the screen is locked", async () => {
@@ -551,10 +560,11 @@ describe("open and close", () => {
     expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 
-  it("offers only Open for a project with no container", async () => {
+  it("offers Open and Start for a project with no container", async () => {
     stubAction(project({ state: "absent", container: null }));
     render(Page);
     expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
   });
 

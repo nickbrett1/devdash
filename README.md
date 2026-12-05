@@ -311,7 +311,7 @@ below.
 |---|---|---|---|
 | running | hidden | unlocked | `Close` `Open` `Start` |
 | running | visible | unlocked | `Close` |
-| running | either | locked | `Close` `Start` |
+| running | either | locked | `Close` `Open` `Start` |
 | stopped | either | either | `Open` `Start` |
 | absent | — | either | `Open` `Start` |
 
@@ -342,7 +342,7 @@ when its window closes, and there is no window to close.
 The Provision picker carries the same choice as "Open a VS Code window when it
 is ready" — unticked, a new project is built and started without a window.
 
-### Why `Open` is hidden on a running container that already has a window
+### `Open` asks devopen to attach a window only if there is none
 
 `running` and `window_open` are different facts, and the UI keeps them apart: a
 container can be up with nothing attached (the Dev Containers extension stops a
@@ -352,20 +352,20 @@ exactly the one worth reopening. So `Open` exists to attach a window, not to
 start a project — it reuses a running container rather than rebuilding it
 (`--fresh` is what rebuilds, and devdash never passes it unless asked).
 
-But when the container is running *and* devdash can see its window, `Open`
-would only re-focus something the user is already looking at, so the row offers
-`Close` alone. It comes back for a stopped container that still has a stale
-window, where reopening is the point.
+`Open` sends `{"window": "if_missing"}`, and devopen makes that decision at
+launch (it checks the live VS Code window titles; see devopen's README). That
+is deliberate: this page's `window_open` is a poll-old snapshot, and using it
+to decide was how a second window could appear — tap Open on the phone seconds
+after opening the project on the Mac, and the list had not caught up yet. The
+snapshot still decides whether the button is *offered*, because a window
+devdash can see means there is nothing to attach; it no longer decides whether
+the launch happens.
 
-A *running* container is also stripped of `Open` while `screen_locked` is
-true. Every window reads as closed then, open or not, so the button would be a
-guess — and the wrong guess stacks a second window on a Mac nobody can see.
-
-`Open` is only ever withheld from a **running** container, though, because a
-second window is the only thing it can get wrong. A stopped or absent project
-has no container to duplicate, so the button always stands — including while
-the screen is locked, which is exactly when reaching a project from a phone is
-the point. Unlock and the running rows get their button back on the next poll.
+While the screen is locked, every window reads as closed, so `Open` is offered
+on running rows rather than withheld — being able to open one from the phone is
+the point. devopen's check is blind in exactly the same state, so a window that
+really is already open cannot be seen, and Open opens a second one. That is the
+known cost of the button existing there; `Close` cleans up either window.
 
 ### Jobs
 
@@ -410,7 +410,8 @@ devopen's config carries an authkey, and leaves `fresh`/`clean` off unless the
 body asks for them: every one of devopen's prompts is a question a server
 cannot answer, so it is a parameter with a safe default instead. `window` is
 the same shape: absent means devopen's default (open a window), `false` is the
-headless `Start`.
+headless `Start`, and `"if_missing"` is what the UI's `Open` sends — attach a
+window only when the workspace has none.
 
 With an authkey, that is the whole story — devopen registers non-interactively
 before it opens the window. Without one, `open`/`provision` do not skip the

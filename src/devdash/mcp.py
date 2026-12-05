@@ -154,11 +154,9 @@ def _tool_get_job(args, cfg):
 
 def _tool_open_project(args, cfg):
     name = args["name"]
-    window = args.get("window")
     snapshot, already = jobs.start_unique(
         "open", name,
-        _open_runner(name, bool(args.get("fresh")),
-                     window=None if window is None else bool(window)))
+        _open_runner(name, bool(args.get("fresh")), window=args.get("window")))
     text = _job_line(snapshot)
     if already:
         text = f"{name} is already being opened; following the existing job. " + text
@@ -280,9 +278,10 @@ _TOOLS = [
         description=(
             "Start a project's container and open a VS Code window on it, or "
             "attach a window to one already running. Set window=false to start "
-            "the container without opening a window (for ssh/mosh/agents, or "
-            "when the Mac's display is unavailable). Not destructive. Returns a "
-            "job_id to follow with get_job."
+            "the container without a window (for ssh/mosh/agents, or when the "
+            "Mac's display is unavailable), or window='if_missing' to attach "
+            "one only when none exists. Not destructive. Returns a job_id to "
+            "follow with get_job."
         ),
         input_schema={
             "type": "object",
@@ -291,12 +290,15 @@ _TOOLS = [
                 "fresh": {"type": "boolean", "default": False,
                           "description": "Recreate the container instead of reusing it."},
                 "window": {
-                    "type": "boolean", "default": True,
+                    "type": ["boolean", "string"],
+                    "enum": [True, False, "if_missing"],
+                    "default": True,
                     "description": (
-                        "Open a VS Code window on the Mac. Set false to start the "
-                        "container only — the right choice when the display is "
-                        "locked, or when the container is wanted for ssh/mosh/agents. "
-                        "A container started this way keeps running until close_project."
+                        "Open a VS Code window on the Mac. false starts the "
+                        "container only (for ssh/mosh/agents, or a locked display) "
+                        "and it keeps running until close_project. 'if_missing' "
+                        "opens a window only when the project has none — use it "
+                        "when you do not want to stack a second window."
                     ),
                 },
             },

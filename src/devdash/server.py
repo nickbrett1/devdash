@@ -27,6 +27,7 @@ from . import actions, config, jobs, mcp, projects, repos
 HEALTH_BODY = b'{"status": "ok"}'
 
 _TRUTHY = ("1", "true", "on", "yes")
+_FALSY = ("0", "false", "off", "no")
 
 
 def _flag(key, body, query, default=False):
@@ -40,6 +41,32 @@ def _flag(key, body, query, default=False):
         return value if isinstance(value, bool) else str(value).lower() in _TRUTHY
     if key in query:
         return str(query[key][0]).lower() in _TRUTHY
+    return default
+
+
+def _window_flag(key, body, query, default=None):
+    """The `window` parameter: a boolean, or "if_missing" for attach-if-needed.
+
+    Kept apart from `_flag` because that one coerces everything it does not
+    recognise to False — which would turn the string mode into "no window".
+    Unrecognised input falls back to the default (open), never silently to a
+    different meaning.
+    """
+    if key in body:
+        value = body[key]
+    elif key in query:
+        value = query[key][0]
+    else:
+        return default
+    if value is None or isinstance(value, bool):
+        return value
+    text = str(value).strip().lower().replace("-", "_")
+    if text == "if_missing":
+        return "if_missing"
+    if text in _TRUTHY:
+        return True
+    if text in _FALSY:
+        return False
     return default
 
 
@@ -57,8 +84,8 @@ def _run_job(fn, on_log, on_attention, body, query):
             fresh=_flag("fresh", body, query, default=None),
             clean=_flag("clean", body, query, default=None),
             # Absent means devopen's default (open a window); false is the
-            # headless start, exposed as Start in the UI.
-            window=_flag("window", body, query, default=None),
+            # headless start (Start); "if_missing" is Open's launch-time check.
+            window=_window_flag("window", body, query, default=None),
         )
     finally:
         projects.invalidate()

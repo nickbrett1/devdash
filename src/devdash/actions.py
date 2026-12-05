@@ -114,11 +114,16 @@ def open_project(name, fresh=None, clean=None, window=None, on_log=None,
                  on_attention=None):
     """Clone if needed, `devcontainer up`, and open the window.
 
-    `window=False` starts or reuses the container *without* opening a VS Code
-    window — devopen's `open_window=False`. That is the right call from a
-    phone when the Mac's display is asleep or locked, or when the container is
-    wanted only so ssh/mosh/agents can reach it. The container then keeps
-    running until Close (there is no window whose closing would stop it).
+    `window` is devopen's `open_window`:
+
+      * `None` (default) — open a window, devdash's ordinary Open;
+      * `False` — start/reuse the container *without* a window (Start): the
+        right call while the Mac's display is asleep or locked, or when the
+        container is only wanted for ssh/mosh/agents. It keeps running until
+        Close, since no window's closing stops it;
+      * `"if_missing"` — attach a window only when this workspace has none.
+        The check happens at launch, inside devopen, so a `window_open` value
+        that is a few seconds stale cannot cause a second window.
 
     devopen's open_repo already does all of this — including cloning when the
     workspace is missing, which is why M3's provision flow is mostly a matter
@@ -516,7 +521,10 @@ def _open(repo_ref, workspaces_dir, on_log, fresh=None, clean=None,
     if clean is not None:
         opts["clean"] = bool(clean)
     if window is not None:
-        opts["open_window"] = bool(window)
+        if window not in (True, False, "if_missing"):
+            raise ActionError(
+                f"window must be true, false or 'if_missing' (got {window!r})")
+        opts["open_window"] = window
     try:
         return opener.open_repo(
             repo_ref,

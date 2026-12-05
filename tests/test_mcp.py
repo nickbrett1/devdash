@@ -143,7 +143,8 @@ def test_open_can_ask_for_no_window(monkeypatch):
                         lambda name, **kw: seen.append(kw.get("window")) or {})
     tool_call("open_project", {"name": "acme"})
     tool_call("open_project", {"name": "acme", "window": False})
-    assert seen == [None, False]
+    tool_call("open_project", {"name": "acme", "window": "if_missing"})
+    assert seen == [None, False, "if_missing"]
 
 
 def test_rebuild_asks_for_fresh(monkeypatch):

@@ -263,6 +263,21 @@ def test_open_can_start_a_container_without_a_window(live, monkeypatch):
     assert done["result"]["started_only"] is True
 
 
+def test_open_can_ask_for_a_window_only_if_missing(live, monkeypatch):
+    """`window: "if_missing"` reaches devopen as itself, and a value nobody
+    understands falls back to the default (open) rather than to False, which
+    would quietly turn Open into Start."""
+    seen = []
+    monkeypatch.setattr(actions, "open_project",
+                        lambda name, window=None, on_log=None, **kw:
+                        seen.append(window) or {"name": name, "uri": "uri"})
+    wait_for_job(live, json.loads(post(live, "/api/projects/acme/open",
+                                       {"window": "if_missing"})[2])["job_id"])
+    wait_for_job(live, json.loads(post(live, "/api/projects/acme/open",
+                                       {"window": "sometimes"})[2])["job_id"])
+    assert seen == ["if_missing", None]
+
+
 def test_a_second_open_for_the_same_target_is_409(live, monkeypatch):
     """Not queued: a second `devcontainer up` on the same workspace would fight
     the first for the same container name."""

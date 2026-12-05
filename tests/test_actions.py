@@ -194,6 +194,24 @@ def test_start_passes_open_window_false_and_reports_container_only(rows, monkeyp
     assert out["started_only"] is True
 
 
+def test_open_can_ask_for_a_window_only_if_missing(rows, monkeypatch):
+    """The third window mode is a string, and it must reach devopen verbatim —
+    `bool("if_missing")` is True, which would silently turn it back into an
+    unconditional open."""
+    seen = {}
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: seen.update(kw) or "uri")
+    out = actions.open_project("acme", window="if_missing")
+    assert seen["open_window"] == "if_missing"
+    assert "started_only" not in out
+
+
+def test_an_unknown_window_mode_is_an_action_error(rows):
+    with pytest.raises(actions.ActionError) as excinfo:
+        actions.open_project("acme", window="sometimes")
+    assert "if_missing" in str(excinfo.value)
+
+
 def test_open_leaves_devopens_window_default_alone(rows, monkeypatch):
     """When no caller asks, open_window is not in the call at all — the default
     is devopen's to hold, not devdash's to restate."""
