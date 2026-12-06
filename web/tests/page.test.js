@@ -642,6 +642,32 @@ describe("open and close", () => {
     expect(screen.getByRole("button", { name: "Rebuild" })).toBeEnabled();
   });
 
+  it("refuses to start or rebuild an unmanaged container, but still lets it be closed", async () => {
+    // The container belongs to a workspace outside the managed directory. It is
+    // listed so its RAM is visible, and Stop/Close Window act on the container
+    // that exists — but Start/Open/Rebuild would build a colliding container
+    // for a different path, so the server refuses and the buttons say so first.
+    stubAction(
+      project({
+        name: "acme-devcontainer",
+        path: "/stale/acme",
+        state: "stopped",
+        window_open: true,
+        unmanaged: true,
+      }),
+    );
+    render(Page);
+    await screen.findByText("unmanaged workspace");
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Start & Open" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Rebuild" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Close Window" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Start" })).toHaveAttribute(
+      "title",
+      expect.stringContaining("/stale/acme"),
+    );
+  });
+
   it("posts the stop and reports both halves", async () => {
     const calls = stubAction(project(), { name: "acme", stopped: true, window_closed: false });
     render(Page);

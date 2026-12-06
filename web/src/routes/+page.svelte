@@ -265,6 +265,13 @@
 			meta: p.mem_bytes ? bytes(p.mem_bytes) : '',
 			tone: TONE[p.state] ?? '',
 			badges: [
+				...(p.unmanaged
+					? [{
+							label: 'unmanaged workspace',
+							tone: 'warn',
+							title: `the container for ${p.path}, which is not in the workspaces directory devdash manages`
+						}]
+					: []),
 				...(p.live_session ? [{ label: 'live session', tone: 'ok', title: p.live_evidence }] : []),
 				...(p.window_open ? [{ label: 'window open', tone: 'info' }] : []),
 				p.last_build
@@ -359,6 +366,16 @@
 	// container whose window devdash can see has nothing left to start.
 	function canStart(p) {
 		return p.state !== 'running' || !p.window_open;
+	}
+
+	// An unmanaged row is a container whose workspace is not one devdash
+	// manages: a second checkout of the repo, or a directory that moved out of
+	// workspaces_dir. It is listed so the RAM it holds is visible and it can be
+	// stopped — but starting or rebuilding it would build a container at the
+	// managed path under the same (folder-derived) name, so the server refuses
+	// and the buttons say why rather than failing after a long build.
+	function unmanagedWhy(p) {
+		return `container for ${p.path}, outside this app's workspaces directory — Stop and Close Window work, Start/Open/Rebuild are refused`;
 	}
 
 	// Register is a job like the others: it drives the tailscale login, waits
@@ -474,21 +491,25 @@
 				     the thumb hunt for a button that moved, and "not offered"
 				     reads the same as "broken". The title says why. -->
 				<button
-					disabled={p.state === 'running' || isRunning(p.name)}
-					title={p.state === 'running'
-						? 'already running — nothing to start; Open attaches a window'
-						: 'start the container only — no VS Code window; it keeps running until Stop'}
+					disabled={p.state === 'running' || isRunning(p.name) || p.unmanaged}
+					title={p.unmanaged
+						? unmanagedWhy(p)
+						: p.state === 'running'
+							? 'already running — nothing to start; Open attaches a window'
+							: 'start the container only — no VS Code window; it keeps running until Stop'}
 					onclick={() => startContainerOnly(p)}
 				>
 					{isRunning(p.name) ? 'Starting…' : 'Start'}
 				</button>
 				<button
-					disabled={!canOpen(p) || isRunning(p.name)}
-					title={canOpen(p)
-						? (p.state === 'running'
-							? 'open a VS Code window on the running container'
-							: 'start the container and open a VS Code window')
-						: 'a window is already open'}
+					disabled={!canOpen(p) || isRunning(p.name) || p.unmanaged}
+					title={p.unmanaged
+						? unmanagedWhy(p)
+						: canOpen(p)
+							? (p.state === 'running'
+								? 'open a VS Code window on the running container'
+								: 'start the container and open a VS Code window')
+							: 'a window is already open'}
 					onclick={() => openProject(p)}
 				>
 					{isRunning(p.name) ? 'Opening…' : openLabel(p)}
@@ -512,10 +533,12 @@
 					{busy[p.name] === 'close-window' ? 'Closing…' : 'Close Window'}
 				</button>
 				<button
-					disabled={p.state === 'absent' || isRunning(p.name)}
-					title={p.state === 'absent'
-						? 'no container yet — Start builds it'
-						: 'pull origin, then recreate the container'}
+					disabled={p.state === 'absent' || isRunning(p.name) || p.unmanaged}
+					title={p.unmanaged
+						? unmanagedWhy(p)
+						: p.state === 'absent'
+							? 'no container yet — Start builds it'
+							: 'pull origin, then recreate the container'}
 					onclick={() => rebuild(p.name)}
 				>
 					{isRunning(p.name) ? 'Rebuilding…' : 'Rebuild'}

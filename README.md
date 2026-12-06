@@ -245,7 +245,7 @@ Read-only, GET:
 | Route | Answer |
 | --- | --- |
 | `/healthz` | `{"status":"ok"}` |
-| `/api/projects` | the joined rows — running, then stopped, then absent, each by name — plus `window_error`, `window_titles` and `screen_locked`. Each row carries `mem_bytes`, the memory that container is using (null when it is not running), and `connection`, how to reach a running container on the tailnet (null otherwise) |
+| `/api/projects` | the joined rows — running, then stopped, then absent, each by name — plus `window_error`, `window_titles` and `screen_locked`. Each row carries `mem_bytes`, the memory that container is using (null when it is not running), and `connection`, how to reach a running container on the tailnet (null otherwise), and `unmanaged` — true when the container's workspace is outside `workspaces_dir` (see "Which buttons a row offers") |
 | `/api/status` | VM memory, the devcontainer footprint, and how many devcontainers are running versus how many exist. Both counts are over the devcontainers, so `running_count <= container_count`: `docker stats` sees unrelated containers too, and counting those once made "running" exceed the total |
 | `/api/repos` | repos with no workspace here yet, plus a listing error if any |
 | `/api/jobs/<id>` | one job's state and log |
@@ -350,6 +350,17 @@ container (it closes the leftover window and reports `stopped: true` for a stop
 that had nothing to do), but a button named after memory, on a row using none,
 is a promise it cannot keep. `Rebuild` is disabled with no container to
 recreate.
+
+A row can also be **unmanaged**: its container's workspace is not in devdash's
+`workspaces_dir` — a second checkout of the same repo, or a workspace that was
+moved. It is listed, and badged `unmanaged workspace`, because it is holding
+RAM; `Stop` and `Close Window` act on the container that exists, while `Start`,
+`Open Window` and `Rebuild` are greyed out and the server refuses them with the
+two paths named. The alternative is worse than a refusal: the devcontainer CLI
+names containers after the folder and devopen passes `--remove-existing-container`,
+so an open for the managed path would delete the other checkout's container and
+replace it with one mounting a different directory. For the same reason the
+join matches containers to projects by resolved path, never by basename.
 
 `Close Window` is the other half on its own: it closes the VS Code window and
 leaves the container running, for when the window is in the way but the

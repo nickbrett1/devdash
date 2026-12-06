@@ -291,6 +291,55 @@ def test_open_turns_a_devopen_failure_into_an_action_error(rows, monkeypatch):
     assert "git clone" in str(excinfo.value)
 
 
+def test_open_refuses_a_container_from_an_unmanaged_workspace(rows, monkeypatch):
+    """An unmanaged row is a container whose path is not in workspaces_dir.
+    Starting it would build a *new* container at the managed path and leave the
+    real one untouched, so the answer is a refusal that says which two things
+    are being confused."""
+    rows["row"] = _row(name="acme-devcontainer", path="/stale/acme",
+                       unmanaged=True)
+    called = []
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: called.append(repo_url) or "uri")
+    with pytest.raises(actions.ActionError) as excinfo:
+        actions.open_project("acme-devcontainer")
+    message = str(excinfo.value)
+    assert "/stale/acme" in message
+    assert "not in the workspaces directory" in message
+    assert called == []
+
+
+def test_open_refuses_when_another_checkout_owns_the_container_name(rows, monkeypatch):
+    """The devcontainer CLI names containers after the folder and devopen passes
+    --remove-existing-container, so building here would delete the other
+    checkout's container. Refuse before the build, naming both paths."""
+    rows["row"] = _row(state="absent", container=None)
+    monkeypatch.setattr(actions.containers, "list_devcontainers", lambda: [{
+        "id": "c1", "name": "acme-dev", "workspace": "/stale/acme", "running": True,
+    }])
+    called = []
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: called.append(repo_url) or "uri")
+    with pytest.raises(actions.ActionError) as excinfo:
+        actions.open_project("acme")
+    message = str(excinfo.value)
+    assert "/stale/acme" in message and "/w/acme" in message
+    assert "acme-dev" in message
+    assert called == []
+
+
+def test_open_proceeds_when_the_same_path_already_has_the_container(rows, monkeypatch):
+    """The guard is about a *different* path. The row's own container must not
+    trip it — that is the ordinary reuse path."""
+    rows["row"] = _row(state="absent", container=None)
+    monkeypatch.setattr(actions.containers, "list_devcontainers", lambda: [{
+        "id": "c1", "name": "acme-dev", "workspace": "/w/acme", "running": False,
+    }])
+    monkeypatch.setattr(actions.opener, "open_repo", lambda repo_url, **kw: "uri")
+    assert actions.open_project("acme")["uri"] == "uri"
+
+
+
 # -- tailscale registration --------------------------------------------------
 
 

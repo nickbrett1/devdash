@@ -155,6 +155,7 @@ def open_project(name, fresh=None, clean=None, window=None, on_log=None,
     of pointing at a repo that has no workspace directory yet.
     """
     row = _row(name)
+    _preflight_open(row)
     # `on_log` is how a job streams this to a phone; without one the tail of
     # the output rides along in the response instead, which is what a direct
     # call (and every test) wants.
@@ -169,6 +170,58 @@ def open_project(name, fresh=None, clean=None, window=None, on_log=None,
     if tail is not None:
         result["tailscale"] = tail
     return result
+
+
+def _preflight_open(row):
+    """Refuse an open that would build the wrong container, before it builds it.
+
+    Two ways the join can make `Open` mean the wrong thing, both cheaper to
+    explain now than to discover after a multi-minute image build:
+
+      * **The row is an unmanaged container.** Its workspace is a second
+        checkout, or a directory that moved out of `workspaces_dir`. Anything
+        devopen built for it would be built *here*, at `row['path']`, not at the
+        path the container actually mounts — so Start/Open/Rebuild are refused
+        and only Stop and Close Window (which act on the container that exists)
+        are offered.
+      * **Another container already owns this name, from another path.** The
+        devcontainer CLI names containers after the folder, and devopen passes
+        `--remove-existing-container`; so a build for this row would remove that
+        other checkout's container and create one bind-mounting this path. That
+        is not an open, it is a half-uninstall of a different workspace. Refuse
+        and say which path the existing container belongs to.
+    """
+    from . import projects
+
+    name = row["name"]
+    if row.get("unmanaged"):
+        raise ActionError(
+            f"'{name}' is a container for {row['path']}, which is not in the "
+            f"workspaces directory devdash manages. Stop and Close Window work "
+            f"on it; Start, Open Window and Rebuild would build a container for "
+            f"a different path under the same name, so they are refused.")
+
+    # Only an absent row can collide: if this path has a container of its own,
+    # the name is already taken by it and nothing else can hold it.
+    if row["state"] != "absent":
+        return
+    here = projects._resolved(row["path"])
+    try:
+        devcontainers = containers.list_devcontainers()
+    except Exception:  # noqa: BLE001 — a docker fault must not fail an open by itself
+        return
+    for c in devcontainers:
+        if os.path.basename((c.get("workspace") or "").rstrip("/")) != name:
+            continue
+        if projects._resolved(c["workspace"]) == here:
+            continue
+        other = c["workspace"]
+        raise ActionError(
+            f"a container named '{c['name']}' already belongs to {other}, not "
+            f"{row['path']}. The devcontainer CLI names containers after the "
+            f"folder, so building here would remove that container and replace "
+            f"it with one that mounts this path. Move or delete one of the two "
+            f"checkouts (or the other container) first.")
 
 
 def provision(repo, on_log, fresh=None, clean=None, window=None,

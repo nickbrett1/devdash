@@ -196,6 +196,17 @@ def _age_days(when, now):
     return None if when is None else (now - when).total_seconds() / 86400.0
 
 
+def _resolved(path):
+    """A workspace path reduced to one comparable form.
+
+    `workspaces_dir` is often a symlink (~/DevOpen → /Volumes/DataSSD/DevOpen)
+    while a container's label records the real path; realpath is what lets the
+    two be compared. An entry that no longer exists still resolves to its own
+    lexically-normalised path, so a deleted workspace keeps its identity.
+    """
+    return os.path.realpath(os.path.expanduser(path)) if path else ""
+
+
 def _workspace_dirs(workspaces_dir):
     try:
         return sorted(
@@ -256,14 +267,39 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
     workspaces_dir = os.path.expanduser(cfg.get("workspaces_dir") or "")
 
     devcontainers = _containers.get()
-    by_name = {os.path.basename(c["workspace"].rstrip("/")): c for c in devcontainers}
+
+    # Join containers to projects by the resolved workspace *path*, never by
+    # basename. Two checkouts can share a basename — a stale ~/devdash beside
+    # ~/DevOpen/workspaces/devdash, or a symlinked workspaces_dir beside the
+    # real path a container was created from — and a basename join attributes
+    # one checkout's container to the other. The page then shows "running" and
+    # offers Open Window for a workspace that has no container, devopen builds
+    # for its own path, and `devcontainer up` collides on the container name
+    # (it names containers after the folder) after the whole image is built.
+    by_path = {}
+    for c in devcontainers:
+        by_path.setdefault(_resolved(c["workspace"]), c)
 
     # A project is anything we have a workspace directory for, plus anything
     # that has a container — a container whose workspace has been moved or
     # deleted is still holding RAM, so it must not vanish from the list.
     paths = {n: os.path.join(workspaces_dir, n) for n in _workspace_dirs(workspaces_dir)}
-    for name, c in by_name.items():
-        paths.setdefault(name, c["workspace"])
+    by_name = {name: by_path.get(_resolved(path)) for name, path in paths.items()}
+    unmanaged = set()
+    managed = {_resolved(p) for p in paths.values()}
+    for c in devcontainers:
+        if _resolved(c["workspace"]) in managed:
+            continue
+        # Not one of the managed directories: a second checkout, or a workspace
+        # that moved. Name it by its basename when that is free, and by the
+        # container's own (unique) name when the basename is already taken —
+        # e.g. a stale ~/devdash beside the managed DevOpen/workspaces/devdash.
+        name = os.path.basename(c["workspace"].rstrip("/")) or c["name"]
+        if name in paths:
+            name = c["name"] if c["name"] not in paths else f"{c['name']} [{c['id'][:7]}]"
+        paths[name] = c["workspace"]
+        by_name[name] = c
+        unmanaged.add(name)
 
     running = [c for c in devcontainers if c["running"]]
 
@@ -280,7 +316,13 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
         windows = pool.submit(_windows, paths)
         sessions = pool.submit(_live_sessions, running)
         lock = pool.submit(screen.locked)
-        builds = pool.submit(_last_builds, sorted(paths), org, cfg, token, now) if probe_builds else None
+        # Buildkite is only asked about managed workspaces: an unmanaged
+        # container's name is not a pipeline, and a lookup named after it would
+        # be a wasted call that can only 404.
+        builds = pool.submit(
+            _last_builds, sorted(n for n in paths if n not in unmanaged),
+            org, cfg, token, now,
+        ) if probe_builds else None
         open_windows, window_error, titles = windows.result()
         lives = sessions.result()
         screen_locked = lock.result()
@@ -299,6 +341,11 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
         out.append({
             "name": name,
             "path": path,
+            # A container whose workspace is not one of the managed directories:
+            # a second checkout, or a workspace that moved. It is listed because
+            # it is holding RAM, but it is not this app's to start or rebuild —
+            # the actions refuse it rather than build a colliding container.
+            "unmanaged": name in unmanaged,
             "container": c["name"] if c else None,
             "state": state,
             # None for a stopped or absent project: docker stats only counts

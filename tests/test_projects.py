@@ -305,6 +305,46 @@ def test_rows_keeps_a_container_whose_workspace_is_gone(tmp_path, monkeypatch):
     assert rows[0]["path"] == str(ghost)
 
 
+def test_rows_join_by_path_not_basename_when_two_checkouts_share_a_name(tmp_path, monkeypatch):
+    """Two checkouts of the same repo must not be joined by name.
+
+    The managed directory's row is absent — it has no container — and the
+    running container is listed as its own, unmanaged row. Joining by basename
+    instead would show the managed row as running, and Open would then build
+    for a path whose container name is already taken by the other checkout.
+    """
+    managed = tmp_path / "managed"
+    (managed / "acme").mkdir(parents=True)
+    stale = tmp_path / "stale" / "acme"
+    stale.mkdir(parents=True)
+
+    monkeypatch.setattr(projects.reap_config, "load", _fake_reap_config(managed))
+    monkeypatch.setattr(projects.containers, "list_devcontainers", lambda: [{
+        "id": "c1", "name": "acme-devcontainer", "workspace": str(stale),
+        "running": True, "started_at": None,
+    }])
+    monkeypatch.setattr(projects.containers, "active_session", lambda cid: (False, ""))
+    monkeypatch.setattr(projects.vscode, "windows_for", lambda ws, process=None: (set(), None))
+    monkeypatch.setattr(projects.vscode, "list_window_titles", lambda process=None: ([], None))
+
+    rows, _ = projects.rows(probe_builds=False)
+
+    by_name = {r["name"]: r for r in rows}
+    assert list(by_name) == ["acme-devcontainer", "acme"]  # running first
+    managed_row = by_name["acme"]
+    assert managed_row["path"] == str(managed / "acme")
+    assert managed_row["state"] == "absent"
+    assert managed_row["container"] is None
+    assert managed_row["unmanaged"] is False
+
+    orphan = by_name["acme-devcontainer"]
+    assert orphan["path"] == str(stale)
+    assert orphan["state"] == "running"
+    assert orphan["container"] == "acme-devcontainer"
+    assert orphan["unmanaged"] is True
+
+
+
 def test_rows_degrades_when_system_events_is_unavailable(tmp_path, monkeypatch):
     (tmp_path / "acme").mkdir()
     monkeypatch.setattr(projects.reap_config, "load", _fake_reap_config(tmp_path))
