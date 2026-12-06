@@ -117,11 +117,14 @@ def close_window(name):
     is doing work for ssh, mosh or an agent and only the window must go. There
     is no live-session veto here — closing a window does not stop the
     container, so anything attached inside it survives.
+
+    No container is not a reason to refuse: a window outliving its container
+    (the project was reaped, or the container was deleted while the window
+    stayed) is exactly the leftover this action exists to dismiss. The page
+    offers the button whenever devdash can *see* a window, so an absent
+    project must not answer "no container to leave running" without trying.
     """
     row = _row(name)
-    if row["state"] == "absent":
-        return {"name": name, "window_closed": False,
-                "detail": "no container to leave running"}
 
     # Attempt the close even when `window_open` is false: System Events reports
     # no windows while the screen is locked, so a false here does not mean

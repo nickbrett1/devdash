@@ -347,8 +347,9 @@ _TOOLS = [
         description=(
             "Close the project's VS Code window and leave its container "
             "running — for a window that is in the way while the container "
-            "keeps serving ssh, mosh or an agent. Not destructive: the "
-            "container and its processes are untouched."
+            "keeps serving ssh, mosh or an agent. Also closes a stale window "
+            "whose container is already gone. Not destructive: the container "
+            "and its processes are untouched."
         ),
         input_schema={
             "type": "object",

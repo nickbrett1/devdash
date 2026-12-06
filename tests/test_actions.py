@@ -166,12 +166,18 @@ def test_close_window_does_not_stop_a_stopped_container(rows, calls):
     assert calls["stop"] == []
 
 
-def test_close_window_of_an_absent_project_touches_nothing(rows, calls):
-    rows["row"] = _row(state="absent", container=None)
+def test_close_window_of_an_absent_project_still_closes_the_stale_window(rows, calls):
+    """No container is not a reason to refuse the window half. A window can
+    outlive its container (reaped, or the container deleted while the window
+    stayed), and the page offers Close Window whenever it can see one — so an
+    absent project must dismiss it rather than answer "no container to leave
+    running" without trying."""
+    rows["row"] = _row(state="absent", container=None, window_open=True)
     out = actions.close_window("acme")
-    assert out["window_closed"] is False
-    assert "no container" in out["detail"]
-    assert calls["stop"] == [] and calls["close"] == []
+    assert out == {"name": "acme", "window_closed": True,
+                   "container": None, "detail": "closed"}
+    assert calls["stop"] == []
+    assert calls["close"] == ["/w/acme"]
 
 
 # -- open -------------------------------------------------------------------

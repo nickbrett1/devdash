@@ -294,7 +294,10 @@ curl -X POST "http://<tailnet-ip>:3990/api/projects/<name>/close-window"
 It has no `force` and no veto: nothing it does can end a session inside the
 container. Like `close` it is best-effort on the window, and it still attempts
 the close when the last poll saw `window_open: false` (System Events sees no
-windows while the screen is locked).
+windows while the screen is locked). An absent container is not a refusal
+either: a window that outlived its project is exactly the leftover this
+endpoint exists to dismiss, so it answers with the window's own detail rather
+than "no container to leave running".
 
 `tailscale` starts registering a running container on the tailnet and answers
 with the login URL:
@@ -335,7 +338,8 @@ same as a broken one. The `title` says why it is unavailable.
 | running | either | locked | `Open Window` `Stop` `Rebuild` |
 | stopped | hidden | either | `Start` `Start & Open` `Rebuild` |
 | stopped | visible | either | `Start` `Start & Open` `Close Window` `Rebuild` |
-| absent | — | either | `Start` `Start & Open` |
+| absent | hidden | either | `Start` `Start & Open` |
+| absent | visible | either | `Start` `Start & Open` `Close Window` |
 
 No button is emphasised: with every action on every row, enabled-versus-greyed
 already says what can be done, and an accent just picks a favourite the row
@@ -350,7 +354,7 @@ recreate.
 `Close Window` is the other half on its own: it closes the VS Code window and
 leaves the container running, for when the window is in the way but the
 container's ssh/mosh/agent work is not. It is enabled whenever devdash can
-*see* a window, on a running or stopped container alike (a stale window
+*see* a window — running, stopped or with no container at all (a stale window
 outliving its container is exactly a case worth dismissing). It carries no
 live-session veto: a live session lives in the container, and the container
 survives. While the screen is locked no window is visible, so it is greyed out
