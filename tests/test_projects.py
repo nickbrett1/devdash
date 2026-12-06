@@ -138,7 +138,8 @@ def test_rows_joins_workspaces_containers_windows_and_builds(tmp_path, monkeypat
 
     # The raw title count is separate from the matched set: it is the only
     # signal that distinguishes "no windows" from "cannot see windows".
-    assert meta == {"window_error": None, "window_titles": 2, "screen_locked": False}
+    assert meta == {"window_error": None, "window_titles": 2, "screen_locked": False,
+                    "window_source": "system-events"}
 
 
 def test_rows_are_ordered_running_then_stopped_then_absent(tmp_path, monkeypatch):
@@ -344,7 +345,6 @@ def test_rows_join_by_path_not_basename_when_two_checkouts_share_a_name(tmp_path
     assert orphan["unmanaged"] is True
 
 
-
 def test_rows_degrades_when_system_events_is_unavailable(tmp_path, monkeypatch):
     (tmp_path / "acme").mkdir()
     monkeypatch.setattr(projects.reap_config, "load", _fake_reap_config(tmp_path))
@@ -371,12 +371,67 @@ def test_rows_say_when_the_screen_is_locked(tmp_path, monkeypatch):
     monkeypatch.setattr(projects.vscode, "windows_for", lambda ws, process=None: (set(), None))
     monkeypatch.setattr(projects.vscode, "list_window_titles", lambda process=None: ([], None))
     monkeypatch.setattr(projects.screen, "locked", lambda: True)
+    monkeypatch.setattr(projects, "_process_windows", lambda paths: set())
 
     _rows, meta = projects.rows(probe_builds=False)
 
     assert meta["screen_locked"] is True
     assert meta["window_titles"] == 0
     assert meta["window_error"] is None  # locked is not an error
+    # The rows' `window_open` came from the process list, not from the empty
+    # System Events answer, so the meta says which source spoke.
+    assert meta["window_source"] == "processes"
+
+
+def test_rows_find_a_window_while_the_screen_is_locked(tmp_path, monkeypatch):
+    """System Events cannot see a window on a locked screen, but the process
+    list can. Without this fallback devdash reports "no window" on a running
+    container, offers Open, and devopen's own System Events check agrees and
+    opens a second window."""
+    (tmp_path / "acme").mkdir()
+    monkeypatch.setattr(projects.reap_config, "load", _fake_reap_config(tmp_path))
+    monkeypatch.setattr(projects.containers, "list_devcontainers", lambda: [{
+        "id": "c1", "name": "acme-dev", "workspace": str(tmp_path / "acme"),
+        "running": True, "started_at": None,
+    }])
+    monkeypatch.setattr(projects.containers, "active_session", lambda cid: (False, ""))
+    monkeypatch.setattr(projects.vscode, "windows_for", lambda ws, process=None: (set(), None))
+    monkeypatch.setattr(projects.vscode, "list_window_titles", lambda process=None: ([], None))
+    monkeypatch.setattr(projects.screen, "locked", lambda: True)
+    monkeypatch.setattr(projects, "_process_windows",
+                        lambda paths: {projects._resolved(str(tmp_path / "acme"))})
+
+    rows, _ = projects.rows(probe_builds=False)
+
+    assert rows[0]["state"] == "running"
+    assert rows[0]["window_open"] is True
+
+
+def test_process_windows_reads_the_workspace_out_of_the_helper_arguments(monkeypatch):
+    """A window's helper carries the folder it is attached to; both the
+    devcontainer flag (`--workspace-folder`) and the plain-folder one
+    (`--folder-uri file://…`) count, and a path that is not a project is
+    ignored."""
+    listing = "\n".join([
+        "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
+        "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper "
+        "--type=renderer --vscode-window-config=vscode:abc --seatbelt-client=53",
+        "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper --type=utility "
+        "--utility-sub-type=node.mojom.NodeService /…/bootstrap-fork.js "
+        "--workspace-folder /w/acme --workspace-mount-consistency cached",
+        "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper --type=renderer "
+        "--folder-uri file:///w/example-one",
+        "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper "
+        "--workspace-folder /w/elsewhere/gamma",
+        "/usr/bin/some-other-tool --workspace-folder /w/acme",
+    ])
+    monkeypatch.setattr(projects.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
+
+    found = projects._process_windows(["/w/acme", "/w/example-one", "/w/delta"])
+
+    assert found == {"/w/acme", "/w/example-one"}
+
 
 
 def test_probe_builds_false_makes_no_network_call(tmp_path, monkeypatch):

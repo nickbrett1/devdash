@@ -11,7 +11,7 @@ import subprocess
 import pytest
 
 from devdash import actions, projects
-
+from devdash import screen as screen_module
 
 def _row(**over):
     row = {
@@ -337,6 +337,40 @@ def test_open_proceeds_when_the_same_path_already_has_the_container(rows, monkey
     }])
     monkeypatch.setattr(actions.opener, "open_repo", lambda repo_url, **kw: "uri")
     assert actions.open_project("acme")["uri"] == "uri"
+
+
+def test_open_refuses_a_second_window_when_the_screen_is_locked(rows, monkeypatch):
+    """devopen's `if_missing` check is System Events too, so on a locked screen
+    it cannot see the window the page already inferred from the process list —
+    it would open a second one. Stop here instead, before the job is created."""
+    rows["row"] = _row(state="running", window_open=True)
+    monkeypatch.setattr(screen_module, "locked", lambda: True)
+    called = []
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: called.append(repo_url) or "uri")
+    with pytest.raises(actions.ActionError) as excinfo:
+        actions.open_project("acme", window="if_missing")
+    assert "already open" in str(excinfo.value)
+    assert "locked" in str(excinfo.value)
+    assert called == []
+
+
+def test_open_still_opens_a_window_when_the_screen_is_locked_but_none_is_open(rows, monkeypatch):
+    """The guard is about a window that exists. A locked Mac with no window is
+    the ordinary phone case — that is the whole reason Open exists."""
+    rows["row"] = _row(state="running", window_open=False)
+    monkeypatch.setattr(screen_module, "locked", lambda: True)
+    monkeypatch.setattr(actions.opener, "open_repo", lambda repo_url, **kw: "uri")
+    assert actions.open_project("acme", window="if_missing")["uri"] == "uri"
+
+
+def test_open_trusts_devopen_when_the_screen_is_unlocked(rows, monkeypatch):
+    """Unlocked, System Events and devopen agree, and a stale `window_open` is
+    exactly what `if_missing` is there to absorb — so the request goes through."""
+    rows["row"] = _row(state="running", window_open=True)
+    monkeypatch.setattr(screen_module, "locked", lambda: False)
+    monkeypatch.setattr(actions.opener, "open_repo", lambda repo_url, **kw: "uri")
+    assert actions.open_project("acme", window="if_missing")["uri"] == "uri"
 
 
 

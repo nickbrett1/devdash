@@ -17,13 +17,18 @@
 
 	let projects = $state([]);
 	let status = $state(null);
+	// Whether macOS is showing the login window. System Events sees no windows
+	// at all then, so the join answers `window_open` from the VS Code process
+	// list instead — and nothing can *close* a window until the screen is
+	// unlocked, which is why Close Window stays greyed while this is true.
+	let screenLocked = $state(false);
 	// Open puts a window on the Mac, so the only thing it can get wrong is
-	// adding a second one. It no longer has to guess: Open asks devopen for
-	// `window: 'if_missing'`, and devopen checks for a window at launch time —
-	// so a stale `window_open` snapshot (the list polls every 30s) cannot stack
-	// one. Hide Open only when devdash can *see* a window on a running
-	// container; while the screen is locked nothing is visible, and the
-	// launch-time check is the best available answer.
+	// adding a second one. Open asks devopen for `window: 'if_missing'` and
+	// devopen checks at launch time, so a stale `window_open` snapshot (the
+	// list polls every 30s) cannot stack one. Hide Open when devdash can see a
+	// window on a running container — and while the screen is locked, devdash
+	// can: the join answers `window_open` from the VS Code process list then,
+	// because System Events (and devopen's if_missing check) see nothing.
 	function canOpen(p) {
 		if (p.state !== 'running') return true;
 		return !p.window_open;
@@ -115,6 +120,7 @@
 			}
 			const body = await p.json();
 			projects = body.projects || [];
+			screenLocked = body.screen_locked === true;
 			status = await s.json();
 			error = '';
 			updated = new Date();
@@ -509,7 +515,9 @@
 							? (p.state === 'running'
 								? 'open a VS Code window on the running container'
 								: 'start the container and open a VS Code window')
-							: 'a window is already open'}
+							: screenLocked
+								? 'a window is already open — the screen is locked, so devdash read that from the VS Code process rather than from System Events'
+								: 'a window is already open'}
 					onclick={() => openProject(p)}
 				>
 					{isRunning(p.name) ? 'Opening…' : openLabel(p)}
@@ -524,10 +532,12 @@
 					{busy[p.name] === 'close' ? 'Stopping…' : 'Stop'}
 				</button>
 				<button
-					disabled={!p.window_open || !!busy[p.name]}
-					title={p.window_open
-						? 'close the VS Code window and leave the container running'
-						: 'no window open that devdash can see'}
+					disabled={!p.window_open || !!busy[p.name] || screenLocked}
+					title={screenLocked
+						? 'the screen is locked — System Events cannot close a window until it is unlocked'
+						: p.window_open
+							? 'close the VS Code window and leave the container running'
+							: 'no window open that devdash can see'}
 					onclick={() => act(p.name, 'close-window')}
 				>
 					{busy[p.name] === 'close-window' ? 'Closing…' : 'Close Window'}

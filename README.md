@@ -216,9 +216,22 @@ flag is what decides whether a running row's `Open Window` is enabled. So
 `/api/projects` carries `screen_locked` beside it, read straight from
 `ioreg -n Root -d1` (`CGSSessionScreenIsLocked` / `IOConsoleLocked`, ~50 ms):
 the window list alone cannot tell "nothing is open" from "nobody can see the
-screen", and the probe can. While the screen is locked the window list is
-blind, so `Open Window` is enabled on running rows rather than guessed at —
-see "`Open Window` asks devopen to attach a window only if there is none".
+screen", and the probe can.
+
+While the screen is locked `window_open` is answered a different way: from the
+process list. Each attached VS Code window has a `Code Helper` process carrying
+`--workspace-folder <path>`, and that argument is still there while the screen
+is locked — so `projects._process_windows` matches those arguments against the
+row paths (on the resolved path, since `workspaces_dir` is often a symlink) and
+the meta says which source spoke:
+
+    window_titles: 0, screen_locked: true, window_source: "processes"
+
+That is not a nicety. `Open Window` sends `window: "if_missing"` and devopen
+decides at launch by reading the *same* window titles, so on a locked screen
+both probes were blind, agreed there was no window, and opened a second one on
+top of the one already there. See "`Open Window` asks devopen to attach a window
+only if there is none".
 
 M2's Stop is still best-effort, but for the ordinary reason — a "save your
 changes?" sheet can block a close — not because the LaunchAgent cannot see
@@ -245,7 +258,7 @@ Read-only, GET:
 | Route | Answer |
 | --- | --- |
 | `/healthz` | `{"status":"ok"}` |
-| `/api/projects` | the joined rows — running, then stopped, then absent, each by name — plus `window_error`, `window_titles` and `screen_locked`. Each row carries `mem_bytes`, the memory that container is using (null when it is not running), and `connection`, how to reach a running container on the tailnet (null otherwise), and `unmanaged` — true when the container's workspace is outside `workspaces_dir` (see "Which buttons a row offers") |
+| `/api/projects` | the joined rows — running, then stopped, then absent, each by name — plus `window_error`, `window_titles`, `screen_locked` and `window_source` (`system-events`, or `processes` while the screen is locked). Each row carries `mem_bytes`, the memory that container is using (null when it is not running), and `connection`, how to reach a running container on the tailnet (null otherwise), and `unmanaged` — true when the container's workspace is outside `workspaces_dir` (see "Which buttons a row offers") |
 | `/api/status` | VM memory, the devcontainer footprint, and how many devcontainers are running versus how many exist. Both counts are over the devcontainers, so `running_count <= container_count`: `docker stats` sees unrelated containers too, and counting those once made "running" exceed the total |
 | `/api/repos` | repos with no workspace here yet, plus a listing error if any |
 | `/api/jobs/<id>` | one job's state and log |
@@ -368,9 +381,10 @@ container's ssh/mosh/agent work is not. It is enabled whenever devdash can
 *see* a window — running, stopped or with no container at all (a stale window
 outliving its container is exactly a case worth dismissing). It carries no
 live-session veto: a live session lives in the container, and the container
-survives. While the screen is locked no window is visible, so it is greyed out
-rather than offered as a guess that would only answer "no open window for this
-workspace".
+survives. While the screen is locked the window may still be *known* (from the
+process list) but System Events cannot touch it, so the button is greyed and
+says so rather than offering a close that could only answer "no open window for
+this workspace".
 
 ### `Start`: the container without a window (the default)
 
@@ -414,11 +428,15 @@ snapshot still decides whether the button is *enabled*, because a window
 devdash can see means there is nothing to attach; it no longer decides whether
 the launch happens.
 
-While the screen is locked, every window reads as closed, so `Open Window` is
-enabled on running rows rather than greyed out — being able to open one from the phone is
-the point. devopen's check is blind in exactly the same state, so a window that
-really is already open cannot be seen, and it opens a second one. That is the
-known cost of the button existing there; `Stop` — or `Close Window`, which keeps the container — cleans up either window.
+While the screen is locked, System Events reads every window as closed — and so
+does devopen's launch-time check, which is why a window that really was open
+could be opened twice. The rows answer differently there: `window_open` comes
+from the VS Code process list (see "A window list of 0 usually means the screen
+is locked"), so a window that exists greys the button out and explains itself in
+the `title`, and `POST .../open` with `{"window": "if_missing"}` is refused
+rather than left to devopen's blind check. A locked Mac with *no* window is
+unchanged: `Open Window` and `Start & Open` work, which is the whole point of
+the button on a phone.
 
 ### Jobs
 

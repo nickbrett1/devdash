@@ -156,6 +156,7 @@ def open_project(name, fresh=None, clean=None, window=None, on_log=None,
     """
     row = _row(name)
     _preflight_open(row)
+    _refuse_duplicate_window(row, window)
     # `on_log` is how a job streams this to a phone; without one the tail of
     # the output rides along in the response instead, which is what a direct
     # call (and every test) wants.
@@ -222,6 +223,32 @@ def _preflight_open(row):
             f"folder, so building here would remove that container and replace "
             f"it with one that mounts this path. Move or delete one of the two "
             f"checkouts (or the other container) first.")
+
+
+def _refuse_duplicate_window(row, window):
+    """Refuse `if_missing` when a window provably exists and nothing can see it.
+
+    `window_open` is already the honest answer — while the screen is locked the
+    join fills it from the process list (projects._process_windows), so it is
+    true for a window System Events cannot show. devopen's own `if_missing`
+    check cannot see that window either, and would open a second one; so when
+    the screen is locked and a window is known to exist, the request stops here
+    instead of letting devopen guess.
+
+    Unlocked, this stays out of the way: System Events and devopen agree there,
+    and a stale `window_open` is what `if_missing` exists to absorb.
+    """
+    from . import screen
+
+    if window != "if_missing" or not row.get("window_open"):
+        return
+    if not screen.locked():
+        return
+    raise ActionError(
+        f"a VS Code window is already open for {row['name']}. The screen is "
+        f"locked, so neither devdash nor devopen can see it to check — opening "
+        f"now would stack a second window. Unlock the Mac and use Open Window, "
+        f"or Close Window once it is unlocked.")
 
 
 def provision(repo, on_log, fresh=None, clean=None, window=None,

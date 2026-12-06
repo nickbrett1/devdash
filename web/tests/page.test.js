@@ -573,16 +573,30 @@ describe("open and close", () => {
   });
 
   it("offers Open for a running container while the screen is locked", async () => {
-    // Every window reads as closed while the screen is locked, which used to
-    // make Open a guess. It is not any more: the button sends if_missing and
-    // devopen checks at launch. The phone gets its window; a window that is
-    // already there (and invisible to System Events right now) is the known
-    // cost of being able to open one at all.
+    // Devdash infers windows from the VS Code process list while the screen is
+    // locked (System Events sees none), so with no such process there is
+    // genuinely no window and Open is the right button.
     stubAction(project({ state: "running", window_open: false }), {}, 200, true);
     render(Page);
     expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Open Window" })).toBeEnabled();
     expect(await screen.findByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
+  it("greys out Open and Close Window for a window seen through a locked screen", async () => {
+    // The window exists — devdash knows from the VS Code process — but System
+    // Events cannot show it or close it until the Mac is unlocked. Offering
+    // either button would produce a second window, or a close that silently
+    // fails, so both say why instead.
+    stubAction(project({ state: "running", window_open: true }), {}, 200, true);
+    render(Page);
+    const open = await screen.findByRole("button", { name: "Open Window" });
+    expect(open).toBeDisabled();
+    expect(open).toHaveAttribute("title", expect.stringContaining("screen is locked"));
+    const close = screen.getByRole("button", { name: "Close Window" });
+    expect(close).toBeDisabled();
+    expect(close).toHaveAttribute("title", expect.stringContaining("screen is locked"));
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
   });
 
   it("keeps Start & Open for a stopped project while the screen is locked", async () => {

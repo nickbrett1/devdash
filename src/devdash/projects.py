@@ -328,6 +328,16 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
         screen_locked = lock.result()
         last_builds = builds.result() if builds else {}
 
+    # While the screen is locked System Events hides every window, so its empty
+    # answer is not evidence of an empty screen — and devopen's launch-time
+    # `if_missing` check is the same probe, so trusting it would open a second
+    # window. Fall back to the process list, which still answers (see
+    # `_process_windows`), and say which source the answer came from.
+    window_source = "system-events"
+    if screen_locked:
+        window_source = "processes"
+        open_windows = open_windows | _process_windows(paths)
+
     out = []
     for name in sorted(paths):
         path = paths[name]
@@ -370,6 +380,11 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
         # zero windows and no error, so the count above cannot be read as fact.
         # Say so, rather than showing a confident "0".
         "screen_locked": screen_locked,
+        # Which probe answered `window_open` for the rows: System Events
+        # normally, the process list while the screen is locked (the only
+        # source that answers then). `window_titles` stays System Events' own
+        # count, so a locked screen still reads 0 — this key says why.
+        "window_source": window_source,
     }
 
 
@@ -396,6 +411,48 @@ def _windows(paths):
     open_windows, window_error = vscode.windows_for(list(paths.values()))
     titles, _ = vscode.list_window_titles()
     return open_windows, window_error, titles
+
+
+def _process_windows(paths):
+    """The workspaces with a VS Code window, read from the process list.
+
+    System Events is the only way to *drive* a VS Code window, but it is not
+    the only way to *see* one: an attached window has a `Code Helper` process
+    carrying `--workspace-folder <path>` (or `--folder-uri file://<path>` for a
+    local folder), and those arguments survive the screen locking.
+
+    That matters because macOS hides every window from System Events while the
+    screen is locked — AppleScript answers `[]` with no error, exactly like a
+    machine with no windows open. The page used to read that as "no window" and
+    leave Open enabled on the strength of devopen's launch-time `if_missing`
+    check; but that check is System Events too, so it agreed with the page and
+    opened a second window. Asking the process list instead is the one probe
+    that answers while the screen is locked, and it is only consulted then:
+    normally System Events is the better source (it knows titles, and a window
+    that exists but is not yet attached has no helper of its own).
+    """
+    try:
+        out = subprocess.run(["ps", "-axo", "command"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    wanted = {_resolved(p): p for p in paths}
+    found = set()
+    for line in out.splitlines():
+        if "Code Helper" not in line:
+            continue
+        for flag in ("--workspace-folder ", "--folder-uri file://"):
+            at = line.find(flag)
+            if at < 0:
+                continue
+            value = line[at + len(flag):].split(" ")[0].rstrip("/")
+            # Hand back the caller's spelling: `window_open` is computed by
+            # membership against the row's own path, and `workspaces_dir` is
+            # frequently a symlink whose real path is what the process carries.
+            original = wanted.get(_resolved(value))
+            if original is not None:
+                found.add(original)
+    return found
 
 
 def _sample_tailnet():
