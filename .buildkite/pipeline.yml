@@ -11,7 +11,7 @@ steps:
   - label: ":svelte: Build frontend (web)"
     key: frontend_build
     agents:
-      queue: ryzen-linux
+      queue: linux-ci
     plugins:
       - docker#v5.13.0:
           image: "node:22-bookworm"
@@ -61,7 +61,7 @@ steps:
     depends_on:
       - frontend_build
     agents:
-      queue: ryzen-linux
+      queue: linux-ci
     plugins:
       - docker#v5.13.0:
           # Not slim: devopen and devreap are git dependencies, and the slim
