@@ -430,20 +430,32 @@ def test_process_windows_reads_the_workspace_out_of_the_commands(monkeypatch):
     spec = json.dumps({"hostPath": "/w/acme", "localDocker": False}).encode().hex()
     listing = "\n".join([
         "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
-        f"/Applications/Visual Studio Code.app/Contents/MacOS/Code --new-window "
-        f"--folder-uri vscode-remote://dev-container+{spec}/workspaces/acme",
-        "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper --type=renderer "
-        "--vscode-window-config=vscode:abc --seatbelt-client=53",
-        "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper --type=utility "
-        "--utility-sub-type=node.mojom.NodeService /…/bootstrap-fork.js "
-        "--workspace-folder /w/example-one --workspace-mount-consistency cached",
-        "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper --type=renderer "
-        "--folder-uri file:///w/delta",
-        "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper "
-        "--workspace-folder /w/elsewhere/gamma",
+        (
+            f"/Applications/Visual Studio Code.app/Contents/MacOS/Code --new-window "
+            f"--folder-uri vscode-remote://dev-container+{spec}/workspaces/acme"
+        ),
+        (
+            "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper --type=renderer "
+            "--vscode-window-config=vscode:abc --seatbelt-client=53"
+        ),
+        (
+            "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper --type=utility "
+            "--utility-sub-type=node.mojom.NodeService /…/bootstrap-fork.js "
+            "--workspace-folder /w/example-one --workspace-mount-consistency cached"
+        ),
+        (
+            "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper --type=renderer "
+            "--folder-uri file:///w/delta"
+        ),
+        (
+            "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper "
+            "--workspace-folder /w/elsewhere/gamma"
+        ),
         "/usr/bin/rg --files /w/acme",
-        "/Applications/Visual Studio Code.app/Contents/MacOS/Code --new-window "
-        "--folder-uri vscode-remote://dev-container+nothex//w/acme",
+        (
+            "/Applications/Visual Studio Code.app/Contents/MacOS/Code --new-window "
+            "--folder-uri vscode-remote://dev-container+nothex//w/acme"
+        ),
     ])
     monkeypatch.setattr(projects.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))

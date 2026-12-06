@@ -447,7 +447,7 @@ def _process_windows(paths):
     """
     try:
         out = subprocess.run(["ps", "-axo", "command"], capture_output=True,
-                             text=True, timeout=10).stdout
+                             text=True, timeout=10, check=False).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
     wanted = {_resolved(p): p for p in paths.values()}

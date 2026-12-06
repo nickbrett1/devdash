@@ -13,6 +13,7 @@ import pytest
 from devdash import actions, projects
 from devdash import screen as screen_module
 
+
 def _row(**over):
     row = {
         "name": "acme",
