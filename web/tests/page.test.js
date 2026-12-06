@@ -650,6 +650,25 @@ describe("open and close", () => {
     expect(calls).toEqual([{ url: "/api/projects/acme/close", body: {} }]);
   });
 
+  it("says why the window was left open, rather than only that it was", async () => {
+    // "window left open" on its own reads like a bug with no cause. The server
+    // already knows why ("no open window for this workspace", a save sheet,
+    // System Events being unavailable) and the MCP tools report it; the page
+    // must too.
+    stubAction(project({ window_open: true }), {
+      name: "acme",
+      window_closed: false,
+      detail: "window still open after close (unsaved changes?)",
+    });
+    render(Page);
+    await fireEvent.click(await screen.findByRole("button", { name: "Close Window" }));
+    expect(
+      await screen.findByText(
+        "window left open — window still open after close (unsaved changes?)",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows a refusal and offers the override rather than deciding for you", async () => {
     const calls = stubAction(project({ live_session: true, live_evidence: "tmux: attached" }), {
       name: "acme",

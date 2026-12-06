@@ -312,7 +312,16 @@
 			}
 			const bits = [];
 			if ('stopped' in body) bits.push(body.stopped ? 'container stopped' : 'nothing to stop');
-			if ('window_closed' in body) bits.push(body.window_closed ? 'window closed' : 'window left open');
+			if ('window_closed' in body) {
+				// The window half is the one that can half-fail, and `detail` is
+				// the only place the reason lives ("no open window for this
+				// workspace", "still open after close (unsaved changes?)",
+				// "System Events unavailable: …"). Dropping it leaves the phone
+				// with a bare "window left open" that reads like a bug with no
+				// cause — the same detail the MCP tools already report.
+				const why = !body.window_closed && body.detail ? ` — ${body.detail}` : '';
+				bits.push((body.window_closed ? 'window closed' : 'window left open') + why);
+			}
 			if (body.uri) bits.push('opened in VS Code');
 			answers = { ...answers, [name]: { ok: true, text: bits.join(' · ') || body.detail || 'done' } };
 			await load();
