@@ -399,13 +399,21 @@ def test_rows_find_a_window_while_the_screen_is_locked(tmp_path, monkeypatch):
     monkeypatch.setattr(projects.vscode, "windows_for", lambda ws, process=None: (set(), None))
     monkeypatch.setattr(projects.vscode, "list_window_titles", lambda process=None: ([], None))
     monkeypatch.setattr(projects.screen, "locked", lambda: True)
-    monkeypatch.setattr(projects, "_process_windows",
-                        lambda paths: {projects._resolved(str(tmp_path / "acme"))})
+    # The real probe, against a stubbed process list: stubbing the probe itself
+    # would hide the bug this test exists for — `paths` is a {name: path} map,
+    # and a probe handed the map returns names, so every `path in
+    # open_windows` check fails and the row reads "no window" on a locked Mac.
+    spec = json.dumps({"hostPath": str(tmp_path / "acme")}).encode().hex()
+    listing = (f"/…/Code --new-window --folder-uri "
+               f"vscode-remote://dev-container+{spec}/workspaces/acme")
+    monkeypatch.setattr(projects.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
 
-    rows, _ = projects.rows(probe_builds=False)
+    rows, meta = projects.rows(probe_builds=False)
 
     assert rows[0]["state"] == "running"
     assert rows[0]["window_open"] is True
+    assert meta["window_source"] == "processes"
 
 
 def test_process_windows_reads_the_workspace_out_of_the_commands(monkeypatch):
@@ -440,7 +448,8 @@ def test_process_windows_reads_the_workspace_out_of_the_commands(monkeypatch):
     monkeypatch.setattr(projects.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
 
-    found = projects._process_windows(["/w/acme", "/w/example-one", "/w/delta", "/w/mike"])
+    found = projects._process_windows({"acme": "/w/acme", "example-one": "/w/example-one",
+                                   "delta": "/w/delta", "mike": "/w/mike"})
 
     assert found == {"/w/acme", "/w/example-one", "/w/delta"}
 
@@ -459,7 +468,7 @@ def test_process_windows_matches_a_symlinked_workspaces_dir(tmp_path, monkeypatc
     monkeypatch.setattr(projects.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
 
-    assert projects._process_windows([row_path]) == {row_path}
+    assert projects._process_windows({"acme": row_path}) == {row_path}
 
 
 def test_probe_builds_false_makes_no_network_call(tmp_path, monkeypatch):

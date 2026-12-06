@@ -417,6 +417,13 @@ def _windows(paths):
 def _process_windows(paths):
     """The workspaces with a VS Code window, read from the process list.
 
+    `paths` is the join's `{name: path}` mapping, and it is `.values()` that is
+    read: iterating the mapping itself yields *names*, which the caller's
+    `path in open_windows` test can never match — a silent "no window" on a
+    locked Mac, which is how this bug shipped once. Taking the mapping (rather
+    than a list) is deliberate: a list passed in here now raises instead of
+    quietly answering with the wrong kind of value.
+
     System Events is the only way to *drive* a VS Code window, but it is not
     the only way to *see* one. Opening a window runs
 
@@ -443,7 +450,7 @@ def _process_windows(paths):
                              text=True, timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
-    wanted = {_resolved(p): p for p in paths}
+    wanted = {_resolved(p): p for p in paths.values()}
     found = set()
     for line in out.splitlines():
         path = _folder_arg(line)
