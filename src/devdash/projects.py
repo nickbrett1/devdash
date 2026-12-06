@@ -6,6 +6,7 @@ live session, what counts as a human build) have exactly one home.
 """
 
 import datetime as dt
+import json
 import os
 import subprocess
 import threading
@@ -417,19 +418,25 @@ def _process_windows(paths):
     """The workspaces with a VS Code window, read from the process list.
 
     System Events is the only way to *drive* a VS Code window, but it is not
-    the only way to *see* one: an attached window has a `Code Helper` process
-    carrying `--workspace-folder <path>` (or `--folder-uri file://<path>` for a
-    local folder), and those arguments survive the screen locking.
+    the only way to *see* one. Opening a window runs
 
-    That matters because macOS hides every window from System Events while the
-    screen is locked — AppleScript answers `[]` with no error, exactly like a
-    machine with no windows open. The page used to read that as "no window" and
-    leave Open enabled on the strength of devopen's launch-time `if_missing`
-    check; but that check is System Events too, so it agreed with the page and
-    opened a second window. Asking the process list instead is the one probe
-    that answers while the screen is locked, and it is only consulted then:
-    normally System Events is the better source (it knows titles, and a window
-    that exists but is not yet attached has no helper of its own).
+        Code --new-window --folder-uri vscode-remote://dev-container+<hex>…
+
+    and that process *is* the window: the argument survives the screen locking,
+    which is exactly when System Events goes blind (AppleScript answers `[]`
+    with no error, just as it does when nothing is open).
+
+    That matters because devopen's `if_missing` check reads the same title list:
+    on a locked screen both probes agreed there was no window and a second one
+    was opened on top of the first. This probe answers where they cannot, and it
+    is only consulted while the screen is locked — normally System Events is the
+    better source, because it knows window titles.
+
+    A Dev Containers window names its folder inside a hex-encoded JSON
+    `hostPath` (devopen's own URI shape); a plain folder window passes
+    `--folder-uri file://…` or `--workspace-folder …`. All three are read, and
+    the value is matched on the resolved path — `workspaces_dir` is often a
+    symlink, and the URI carries whichever spelling the launch used.
     """
     try:
         out = subprocess.run(["ps", "-axo", "command"], capture_output=True,
@@ -439,20 +446,59 @@ def _process_windows(paths):
     wanted = {_resolved(p): p for p in paths}
     found = set()
     for line in out.splitlines():
-        if "Code Helper" not in line:
-            continue
-        for flag in ("--workspace-folder ", "--folder-uri file://"):
-            at = line.find(flag)
-            if at < 0:
-                continue
-            value = line[at + len(flag):].split(" ")[0].rstrip("/")
-            # Hand back the caller's spelling: `window_open` is computed by
-            # membership against the row's own path, and `workspaces_dir` is
-            # frequently a symlink whose real path is what the process carries.
-            original = wanted.get(_resolved(value))
-            if original is not None:
-                found.add(original)
+        path = _folder_arg(line)
+        # Hand back the caller's spelling: `window_open` is computed by
+        # membership against the row's own path.
+        original = wanted.get(_resolved(path))
+        if original is not None:
+            found.add(original)
     return found
+
+
+def _folder_arg(line):
+    """The workspace folder a VS Code process command line names, or "".
+
+    Only the two arguments that carry a folder are read, so a process that
+    merely mentions a project path in some other argument is not mistaken for a
+    window on it.
+    """
+    for flag in ("--folder-uri ", "--workspace-folder "):
+        at = line.find(flag)
+        if at < 0:
+            continue
+        value = line[at + len(flag):].split(" ")[0].strip('"').rstrip("/")
+        if flag == "--workspace-folder ":
+            return value
+        return _folder_from_uri(value)
+    return ""
+
+
+def _folder_from_uri(uri):
+    """The folder in a VS Code folder URI.
+
+    `vscode-remote://dev-container+<hex-json>/<remote path>` is devopen's own
+    shape and the one a container window carries; the hex is the JSON spec
+    whose `hostPath` is the folder on this machine. `file://` is a local
+    window, where the path is the URI itself.
+    """
+    prefix = "vscode-remote://dev-container+"
+    if uri.startswith(prefix):
+        hexpart = ""
+        for ch in uri[len(prefix):]:
+            if ch not in "0123456789abcdefABCDEF":
+                break
+            hexpart += ch
+        if not hexpart:
+            return ""
+        try:
+            spec = json.loads(bytes.fromhex(hexpart).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return ""
+        host_path = spec.get("hostPath") if isinstance(spec, dict) else None
+        return host_path.rstrip("/") if isinstance(host_path, str) else ""
+    if uri.startswith("file://"):
+        return uri[len("file://"):].rstrip("/")
+    return ""
 
 
 def _sample_tailnet():

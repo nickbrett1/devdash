@@ -6,6 +6,7 @@ publish it. Only shapes and arithmetic matter here.
 """
 
 import datetime as dt
+import json
 import os
 import subprocess
 import threading
@@ -407,31 +408,58 @@ def test_rows_find_a_window_while_the_screen_is_locked(tmp_path, monkeypatch):
     assert rows[0]["window_open"] is True
 
 
-def test_process_windows_reads_the_workspace_out_of_the_helper_arguments(monkeypatch):
-    """A window's helper carries the folder it is attached to; both the
-    devcontainer flag (`--workspace-folder`) and the plain-folder one
-    (`--folder-uri file://…`) count, and a path that is not a project is
-    ignored."""
+def test_process_windows_reads_the_workspace_out_of_the_commands(monkeypatch):
+    """Three shapes carry a folder, and all three are real:
+
+      * the Dev Containers window devopen opens — `vscode-remote://dev-container+<hex-json>`,
+        where the folder is `hostPath` inside the hex, and the flag sits on the
+        main `Code` process rather than a helper;
+      * a plain folder window (`--folder-uri file://…`);
+      * a window attached with `--workspace-folder …`.
+
+    A process that merely mentions a path in another argument is not a window.
+    """
+    spec = json.dumps({"hostPath": "/w/acme", "localDocker": False}).encode().hex()
     listing = "\n".join([
         "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
-        "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper "
-        "--type=renderer --vscode-window-config=vscode:abc --seatbelt-client=53",
+        f"/Applications/Visual Studio Code.app/Contents/MacOS/Code --new-window "
+        f"--folder-uri vscode-remote://dev-container+{spec}/workspaces/acme",
+        "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper --type=renderer "
+        "--vscode-window-config=vscode:abc --seatbelt-client=53",
         "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper --type=utility "
         "--utility-sub-type=node.mojom.NodeService /…/bootstrap-fork.js "
-        "--workspace-folder /w/acme --workspace-mount-consistency cached",
+        "--workspace-folder /w/example-one --workspace-mount-consistency cached",
         "/…/Code Helper (Renderer).app/Contents/MacOS/Code Helper --type=renderer "
-        "--folder-uri file:///w/example-one",
+        "--folder-uri file:///w/delta",
         "/…/Code Helper (Plugin).app/Contents/MacOS/Code Helper "
         "--workspace-folder /w/elsewhere/gamma",
-        "/usr/bin/some-other-tool --workspace-folder /w/acme",
+        "/usr/bin/rg --files /w/acme",
+        "/Applications/Visual Studio Code.app/Contents/MacOS/Code --new-window "
+        "--folder-uri vscode-remote://dev-container+nothex//w/acme",
     ])
     monkeypatch.setattr(projects.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
 
-    found = projects._process_windows(["/w/acme", "/w/example-one", "/w/delta"])
+    found = projects._process_windows(["/w/acme", "/w/example-one", "/w/delta", "/w/mike"])
 
-    assert found == {"/w/acme", "/w/example-one"}
+    assert found == {"/w/acme", "/w/example-one", "/w/delta"}
 
+
+def test_process_windows_matches_a_symlinked_workspaces_dir(tmp_path, monkeypatch):
+    """The URI carries whichever spelling devopen launched with, and
+    workspaces_dir is routinely a symlink — so the match is on the resolved
+    path, while the answer keeps the caller's spelling for the row."""
+    (tmp_path / "real" / "acme").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    row_path = str(tmp_path / "link" / "acme")
+    launched = str(tmp_path / "real" / "acme")
+    spec = json.dumps({"hostPath": launched}).encode().hex()
+    listing = (f"/…/Code --new-window --folder-uri "
+               f"vscode-remote://dev-container+{spec}/workspaces/acme")
+    monkeypatch.setattr(projects.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
+
+    assert projects._process_windows([row_path]) == {row_path}
 
 
 def test_probe_builds_false_makes_no_network_call(tmp_path, monkeypatch):
