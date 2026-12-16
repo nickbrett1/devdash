@@ -323,6 +323,122 @@ describe("the jobs a phone starts", () => {
     }
   });
 
+  it("lets a running job go back to the list and keep running in the background", async () => {
+    vi.useFakeTimers();
+    try {
+      stubRoutes([
+        {
+          key: "GET /api/projects",
+          body: { projects: [project({ state: "absent", container: null })], window_titles: 0 },
+        },
+        { key: "GET /api/status", body: STATUS },
+        {
+          key: "POST /api/projects/acme/open",
+          status: 202,
+          body: { job_id: "j1", kind: "open", target: "acme", state: "running", log: [] },
+        },
+        {
+          key: "GET /api/jobs/j1",
+          body: {
+            job_id: "j1",
+            kind: "open",
+            target: "acme",
+            state: "running",
+            log: ["Cloning acme"],
+          },
+        },
+      ]);
+      render(Page);
+      await fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(screen.getByText(/Cloning acme/)).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole("button", { name: "Back to list" }));
+
+      // Back on the listing: the log view is gone, a banner says the job is
+      // still running, and the row's Start stays disabled while it does.
+      expect(screen.queryByText(/Cloning acme/)).not.toBeInTheDocument();
+      expect(screen.getByText(/running in the background/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Starting…" })).toBeDisabled();
+
+      // The banner leads back to the log.
+      await fireEvent.click(screen.getByRole("button", { name: "View log" }));
+      expect(await screen.findByText(/Cloning acme/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("updates the background banner when a hidden job finishes", async () => {
+    vi.useFakeTimers();
+    try {
+      let finished = false;
+      stubRoutes([
+        {
+          key: "GET /api/projects",
+          body: { projects: [project({ state: "absent", container: null })], window_titles: 0 },
+        },
+        { key: "GET /api/status", body: STATUS },
+        {
+          key: "POST /api/projects/acme/open",
+          status: 202,
+          body: { job_id: "j1", kind: "open", target: "acme", state: "running", log: [] },
+        },
+        {
+          key: "GET /api/jobs/j1",
+          body: () =>
+            finished
+              ? {
+                  job_id: "j1",
+                  kind: "open",
+                  target: "acme",
+                  state: "done",
+                  log: ["Cloning acme", "Container ready"],
+                }
+              : {
+                  job_id: "j1",
+                  kind: "open",
+                  target: "acme",
+                  state: "running",
+                  log: ["Cloning acme"],
+                },
+        },
+      ]);
+      render(Page);
+      await fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+      await vi.advanceTimersByTimeAsync(1100);
+      await fireEvent.click(screen.getByRole("button", { name: "Back to list" }));
+
+      // Polling continues while hidden, so completing in the background reaches
+      // the banner without the user reopening the log.
+      finished = true;
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(screen.getByText(/finished/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "View log" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("discovers a running job on load and shows it as a background banner", async () => {
+    stubRoutes([
+      { key: "GET /api/jobs/j7", body: { job_id: "j7", kind: "open", target: "acme", state: "running", log: ["Cloning acme"] } },
+      {
+        key: "GET /api/projects",
+        body: { projects: [project({ state: "absent", container: null })], window_titles: 0 },
+      },
+      { key: "GET /api/status", body: STATUS },
+      {
+        key: "GET /api/jobs",
+        body: { jobs: [{ job_id: "j7", kind: "open", target: "acme", state: "running", log: [] }] },
+      },
+    ]);
+    render(Page);
+    expect(await screen.findByText(/running in the background/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Starting…" })).toBeDisabled();
+  });
+
   it("adopts a job named in the URL, so it can live in its own window", async () => {
     window.history.pushState({}, "", "/?job=j9");
     try {

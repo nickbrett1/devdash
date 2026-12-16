@@ -49,6 +49,11 @@
 	// take minutes on a first build, so they answer with a job id and the log
 	// is polled from there.
 	let job = $state(null);
+	// Whether the full-screen job view is showing. Leaving it does not stop the
+	// job: the server runs it in its own thread, and polling continues so the
+	// listing can show when it finishes. Hiding the view just returns the phone
+	// to the project list while the build carries on in the background.
+	let jobOpen = $state(false);
 	let pollTimer = null;
 	// The job log opens as its own full-screen view (a "window" the phone can
 	// live in while a build runs) and follows its tail unless the reader has
@@ -137,8 +142,13 @@
 		const id = initialJobId();
 		if (id) {
 			following = true;
+			jobOpen = true;
 			job = { job_id: id, kind: 'job', target: '', state: 'running', log: [] };
 			pollJob();
+		} else {
+			// A build started from another tab or before a reload is still
+			// running: adopt it so the listing and its banner can find it.
+			adoptRunningJob();
 		}
 		if (initialProvision()) {
 			pickerOpen = true;
@@ -149,6 +159,43 @@
 			stopPolling();
 		};
 	});
+
+	async function adoptRunningJob() {
+		try {
+			const res = await fetch('/api/jobs', { credentials: 'same-origin' });
+			if (!res.ok) return;
+			const data = await res.json();
+			const running = (data.jobs || [])[0];
+			if (!running || job) return;
+			// Opened in the background: the user lands on the listing with a
+			// banner to the log rather than another full-screen takeover.
+			job = running;
+			jobOpen = false;
+			stopPolling();
+			pollJob();
+		} catch {
+			// Best-effort discovery; the listing works without it.
+		}
+	}
+
+	function showJob() {
+		if (!job) return;
+		jobOpen = true;
+		following = true;
+		if (job.state === 'running' && !pollTimer) pollJob();
+	}
+
+	function hideJob() {
+		// The job keeps running server-side; polling stays alive so the banner
+		// and the row's Starting… state stay accurate while it is hidden.
+		jobOpen = false;
+	}
+
+	function dismissJob() {
+		stopPolling();
+		job = null;
+		jobOpen = false;
+	}
 
 	async function startJob(url, body, target) {
 		stopPolling();
@@ -169,14 +216,17 @@
 				// job id of the job in the way; either way the message is the
 				// server's to write.
 				following = true;
+				jobOpen = true;
 				job = { state: 'failed', target, error: data.error || `HTTP ${res.status}`, log: [] };
 				return;
 			}
 			following = true;
+			jobOpen = true;
 			job = data;
 			pollJob();
 		} catch (e) {
 			following = true;
+			jobOpen = true;
 			job = { state: 'failed', target, error: `Could not reach devdash: ${e}`, log: [] };
 		}
 	}
@@ -445,6 +495,32 @@
 		<p class="notice bad" role="alert">{error}</p>
 	{/if}
 
+	{#if job && !jobOpen}
+		<!-- The job view can be left while a build is still running: the server
+		     job carries on in its own thread. This banner is the way back to its
+		     log, and says when it has finished so nobody has to guess. -->
+		<div class="bg-job card" role="status">
+			<span class="bg-job-text">
+				<strong>{job.kind || 'job'} {job.target ?? ''}</strong>
+				{#if job.state === 'running'}
+					{#if job.attention}
+						needs attention
+					{:else}
+						running in the background
+					{/if}
+				{:else if job.state === 'done'}
+					finished
+				{:else}
+					failed
+				{/if}
+			</span>
+			<button class="btn" onclick={showJob}>View log</button>
+			{#if job.state !== 'running'}
+				<button class="btn" onclick={dismissJob}>Dismiss</button>
+			{/if}
+		</div>
+	{/if}
+
 	{#if status}
 		<div class="strip-slot"><MeterStrip {...meterProps(status)} /></div>
 	{/if}
@@ -618,7 +694,7 @@
      minutes at a time. The pane, its head and its action row come from
      `log-view`; the full-screen frame is this page's, because whether output
      takes the screen is a decision about a phone. -->
-{#if job}
+{#if job && jobOpen}
 	<section class="job" class:bad={job.state === 'failed'} aria-label="Job output">
 		<LogView
 			title={`${job.kind || 'job'} ${job.target ?? ''}`.trim()}
@@ -655,19 +731,22 @@
 						</p>
 					{:else}
 						<p class="hint">
-							Running — a first container build takes minutes. The log follows the tail; scroll
-							up to read back.
+							Running — a first container build takes minutes. Go back to the list and it keeps
+							running in the background; the log follows the tail, scroll up to read back.
 						</p>
 					{/if}
 				{/if}
 			{/snippet}
 
 			{#snippet actions()}
+				{#if job.state === 'running'}
+					<button onclick={hideJob}>Back to list</button>
+				{/if}
 				{#if job.job_id}
 					<a class="btn" href={`?job=${job.job_id}`} target="_blank" rel="noopener">New window</a>
 				{/if}
 				{#if job.state !== 'running'}
-					<button onclick={() => (job = null)}>Dismiss</button>
+					<button onclick={dismissJob}>Dismiss</button>
 				{/if}
 			{/snippet}
 		</LogView>
@@ -730,6 +809,26 @@
 	}
 	.strip-slot {
 		margin-bottom: 1rem;
+	}
+	.bg-job {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin-bottom: 0.75rem;
+		padding: 10px 12px;
+		font-size: 0.85rem;
+	}
+	.bg-job-text {
+		flex: 1 1 12rem;
+		color: var(--ink-muted);
+	}
+	.bg-job-text strong {
+		color: var(--ink);
+		margin-right: 0.25rem;
+	}
+	.bg-job :global(.btn) {
+		min-height: var(--tap);
 	}
 	/* The ssh target, selectable: over plain http (the tailnet) there is no
 	   clipboard API, so a long-press select is how this gets copied on a phone. */
