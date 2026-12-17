@@ -277,9 +277,13 @@ def listing():
     left-to-right made a cold /api/projects pay each wait one after the other.
     Start them together so the request waits for the slowest, not the sum.
     """
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    # The workspace-directory scan is started here too, not inside `rows()`:
+    # on a cold cache each bounded wait costs its full timeout, and paying
+    # them one after another doubled the answer time when the volume stalled.
+    with ThreadPoolExecutor(max_workers=3) as pool:
         mem = pool.submit(memory)
         conn = pool.submit(connections)
+        pool.submit(workspace_dirs)
         return rows(memory=mem.result(), connections=conn.result())
 
 

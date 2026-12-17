@@ -7,6 +7,8 @@ names throughout — this repo is public.
 
 import os
 import subprocess
+import threading
+import time
 
 import pytest
 
@@ -337,3 +339,28 @@ def test_wait_connected_stops_early_when_the_container_disappears(monkeypatch):
     monkeypatch.setattr(tailnet.time, "sleep", lambda seconds: (_ for _ in ()).throw(
         AssertionError("must not keep polling a container that is gone")))
     assert tailnet.wait_connected("c1", timeout=600) is False
+
+
+def test_remote_user_gives_up_when_the_workspace_volume_stalls(monkeypatch):
+    """`open` on a stalled volume never returns; the tailnet sample must keep
+    going with the default username rather than blocking behind it."""
+    release = threading.Event()
+
+    class Stall:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            release.wait(10)
+            return "{}"
+
+    monkeypatch.setattr(tailnet, "_REMOTE_USER_WAIT_S", 0.05)
+    monkeypatch.setattr(tailnet.os.path, "isfile", lambda path: True)
+    monkeypatch.setattr("builtins.open", lambda *a, **k: Stall())
+    started = time.monotonic()
+    assert tailnet._remote_user("/workspaces/acme") == "vscode"
+    assert time.monotonic() - started < 1.0
+    release.set()

@@ -21,10 +21,12 @@ in a devcontainer, and a project list that 500s because one container has none
 would be worse than one that says so.
 """
 
+import json
 import os
 import re
 import shlex
 import subprocess
+import threading
 import time
 
 from devopen import opener  # blink_url lives there; one definition of the link
@@ -189,22 +191,37 @@ def ensure_daemon(container_id, timeout=15.0):
     return wait_for_tailscale(container_id, timeout=timeout)
 
 
+# How long to wait for the devcontainer config. On a stalled external volume
+# even `open` never returns (the workspace lives on it); the username is a
+# nicety, so the probe gives up and keeps the default.
+_REMOTE_USER_WAIT_S = 1.5
+
+
 def _remote_user(workspace):
     """remoteUser from the workspace's devcontainer config (default 'vscode').
 
     Mirrors devopen's own reader rather than importing the private helper: the
     config is the container's, and this is the same file devopen reads.
+    Bounded, because the read sits on the tailnet sample path and a stalled
+    volume must not hold that sample open for every container.
     """
-    import json
-    for path in (os.path.join(workspace, ".devcontainer", "devcontainer.json"),
-                 os.path.join(workspace, ".devcontainer.json")):
-        if os.path.isfile(path):
-            try:
-                with open(path, encoding="utf-8") as f:
-                    return json.load(f).get("remoteUser") or "vscode"
-            except (OSError, ValueError):
-                break
-    return "vscode"
+    found = []
+
+    def read():
+        for path in (os.path.join(workspace, ".devcontainer", "devcontainer.json"),
+                     os.path.join(workspace, ".devcontainer.json")):
+            if os.path.isfile(path):
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        found.append(json.load(f).get("remoteUser") or "vscode")
+                        return
+                except (OSError, ValueError):
+                    break
+
+    thread = threading.Thread(target=read, daemon=True, name="remote-user")
+    thread.start()
+    thread.join(_REMOTE_USER_WAIT_S)
+    return found[0] if found and not thread.is_alive() else "vscode"
 
 
 def _blink_key():
