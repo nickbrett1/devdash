@@ -142,8 +142,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         try:
             if path == "/api/projects":
-                rows, meta = projects.rows(memory=projects.memory(),
-                                           connections=projects.connections())
+                rows, meta = projects.listing()
                 self._send_json({"projects": rows, **meta})
                 return
             if path == "/api/status":

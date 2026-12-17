@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 from contextlib import suppress
 
 from devreap import buildkite, containers, vscode
@@ -29,6 +30,31 @@ _STATE_RANK = {"running": 0, "stopped": 1, "absent": 2}
 # every poll, and a build older than the TTL is not news.
 _BUILD_TTL = 300
 _build_cache = {}
+
+# How long the page will wait for System Events before answering without it.
+#
+# On a healthy Mac the two osascript calls take ~0.4s, but System Events is the
+# one probe here that can block rather than fail. Run from the LaunchAgent it
+# has no Accessibility grant, and macOS answers that by hanging the Apple Event
+# instead of refusing it, so `windows.result()` with no timeout held the whole
+# /api/projects response open (measured 2026-12-11: 90s and counting, page
+# blank). A dashboard must answer; window state is a nicety and the process
+# list can answer it instead.
+#
+# Eight seconds was still too long: measured on mac-studio 2026-12-16, the
+# launchd server hit that timeout on *every* /api/projects call (8.1s each),
+# because the abandoned osascript hung again as soon as it was retried. So the
+# wait is short and a timeout trips a circuit breaker: while it is open the
+# process-list probe answers alone, without spawning another osascript at all.
+_WINDOW_WAIT_S = 2.0
+_WINDOW_COOLDOWN_S = 1800.0
+_window_retry_at = 0.0
+_window_lock = threading.Lock()
+
+# A ceiling on the other three joins. They are subprocess and HTTPS calls that
+# carry their own timeouts, so this only catches the pathological case — but a
+# wedged docker exec must not be able to hold the list either.
+_PROBE_WAIT_S = 10.0
 
 
 class _Memo:
@@ -127,7 +153,11 @@ _status_sample = _Memo(15.0, lambda: _sample_status())
 # The same 15s as the stats sample — long enough that a poll is free, short
 # enough that a registration the user just completed shows up on the next look.
 _tailnet_sample = _Memo(15.0, lambda: _sample_tailnet())
-_MEMOS = (_containers, _status_sample, _tailnet_sample)
+# Three `docker exec`s per running container on every row build is the other
+# half of a list load: caching it the same way the stats and tailnet samples
+# are cached means a poll answers from the last sample while it refreshes.
+_sessions_sample = _Memo(15.0, lambda: _sample_sessions())
+_MEMOS = (_containers, _status_sample, _tailnet_sample, _sessions_sample)
 
 
 def warm():
@@ -136,16 +166,30 @@ def warm():
     Buildkite call per project, and paying that while someone watches a spinner
     is the wrong moment to pay it.
 
-    The whole join runs, not just the memos, because the per-project build
-    lookup is cached separately and is the other half of a cold poll. A docker
-    that is not up yet is a slow page, not a dead server — the next request
-    tries again and reports.
+    The containers list is the one dependency every other read joins against,
+    so it goes first; the rest then run at once. Filling them one after another
+    made startup take the sum of every probe (containers + stats + tailnet +
+    the row join) while the first page waited on whichever memo it hit.
+    A docker that is not up yet is a slow page, not a dead server — the next
+    request tries again and reports.
     """
-    for memo in _MEMOS:
-        with suppress(Exception):
-            memo.get()
     with suppress(Exception):
-        rows()
+        _containers.get()
+    calls = [m.get for m in (_status_sample, _tailnet_sample, _sessions_sample)]
+    calls.append(rows)
+    threads = [
+        threading.Thread(target=_quiet_call, args=(fn,), daemon=True, name="warm")
+        for fn in calls
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
+def _quiet_call(fn):
+    with suppress(Exception):
+        fn()
 
 
 def invalidate():
@@ -177,10 +221,26 @@ def connections():
     return {}
 
 
+def listing():
+    """The rows plus the per-row memory and connection samples.
+
+    The two samples are independent joins over separate memos; evaluating them
+    left-to-right made a cold /api/projects pay each wait one after the other.
+    Start them together so the request waits for the slowest, not the sum.
+    """
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        mem = pool.submit(memory)
+        conn = pool.submit(connections)
+        return rows(memory=mem.result(), connections=conn.result())
+
+
 def reset():
     """Test hook: drop every memo between cases."""
+    global _window_retry_at
     invalidate()
     _build_cache.clear()
+    with _window_lock:
+        _window_retry_at = 0.0
 
 
 def _parse_iso(value):
@@ -261,6 +321,7 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
     how to reach the container (`connection`), and a caller that has not paid
     for the probe gets None rather than a hidden `docker exec` per project.
     """
+    global _window_retry_at
     cfg = reap_config.load()
     now = now or dt.datetime.now(dt.UTC)
     token = cfg.get("buildkite_token") or os.environ.get("BUILDKITE_API_TOKEN") or ""
@@ -302,8 +363,6 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
         by_name[name] = c
         unmanaged.add(name)
 
-    running = [c for c in devcontainers if c["running"]]
-
     # Four independent waits, run at once rather than one after the other:
     # System Events (two osascript calls, ~0.4s), the live-session probe (three
     # `docker exec`s per running container, ~0.25s each — serial that was the
@@ -313,29 +372,56 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
     # probe (~50ms — cheap, but on the request path, so it rides along). The
     # two System Events calls stay in one thread: they share System Events, and
     # serialising them keeps the grant check honest.
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        windows = pool.submit(_windows, paths)
-        sessions = pool.submit(_live_sessions, running)
-        lock = pool.submit(screen.locked)
-        # Buildkite is only asked about managed workspaces: an unmanaged
-        # container's name is not a pipeline, and a lookup named after it would
-        # be a wasted call that can only 404.
-        builds = pool.submit(
-            _last_builds, sorted(n for n in paths if n not in unmanaged),
-            org, cfg, token, now,
-        ) if probe_builds else None
-        open_windows, window_error, titles = windows.result()
-        lives = sessions.result()
-        screen_locked = lock.result()
-        last_builds = builds.result() if builds else {}
+    # Every join below is bounded, and the pool is deliberately never joined
+    # (no `with`): a thread still stuck in System Events must be abandoned, not
+    # waited for, or giving up on it would cost the response anyway.
+    pool = ThreadPoolExecutor(max_workers=4)
+    with _window_lock:
+        probe_windows = time.monotonic() >= _window_retry_at
+    windows = pool.submit(_windows, paths) if probe_windows else None
+    sessions = pool.submit(_sessions_sample.get)
+    lock = pool.submit(screen.locked)
+    # Buildkite is only asked about managed workspaces: an unmanaged
+    # container's name is not a pipeline, and a lookup named after it would
+    # be a wasted call that can only 404.
+    builds = pool.submit(
+        _last_builds, sorted(n for n in paths if n not in unmanaged),
+        org, cfg, token, now,
+    ) if probe_builds else None
+
+    windows_answered = True
+    if windows is None:
+        # The breaker is open: skip the hanging osascript and answer from the
+        # process list instead of paying the timeout again.
+        windows_answered = False
+        open_windows, titles = set(), []
+        window_error = "System Events skipped after a timeout; using the process list"
+    else:
+        try:
+            open_windows, window_error, titles = windows.result(timeout=_WINDOW_WAIT_S)
+        except FuturesTimeout:
+            # Not an error to show as a fault: a Mac that will not answer System
+            # Events still has a process list, and that is a real answer. Trip
+            # the breaker so the next polls do not each wait the timeout out.
+            windows_answered = False
+            windows.cancel()
+            with _window_lock:
+                _window_retry_at = time.monotonic() + _WINDOW_COOLDOWN_S
+            open_windows, titles = set(), []
+            window_error = f"System Events did not answer within {_WINDOW_WAIT_S:.0f}s"
+    lives = _join(sessions, {}, "live sessions")
+    screen_locked = _join(lock, False, "screen lock")
+    last_builds = _join(builds, {}, "Buildkite") if builds else {}
+    pool.shutdown(wait=False, cancel_futures=True)
 
     # While the screen is locked System Events hides every window, so its empty
     # answer is not evidence of an empty screen — and devopen's launch-time
     # `if_missing` check is the same probe, so trusting it would open a second
     # window. Fall back to the process list, which still answers (see
-    # `_process_windows`), and say which source the answer came from.
+    # `_process_windows`), and say which source the answer came from. A timed-
+    # out System Events is the same case: no answer is not "no windows".
     window_source = "system-events"
-    if screen_locked:
+    if screen_locked or not windows_answered:
         window_source = "processes"
         open_windows = open_windows | _process_windows(paths)
 
@@ -402,6 +488,21 @@ def _last_builds(names, org, cfg, token, now):
         futures = {n: pool.submit(_last_build, org, pipeline_for(n, cfg), token, now)
                    for n in names}
     return {n: f.result() for n, f in futures.items()}
+
+
+def _join(future, fallback, what):
+    """`future`'s value, or `fallback` if it outlives `_PROBE_WAIT_S`.
+
+    A probe that hangs has to degrade to a missing fact, never to a page that
+    does not load. `cancel()` only stops a task that has not started, so the
+    abandoned thread stays parked — that is the price of answering, and it is
+    one thread, not a dead dashboard.
+    """
+    try:
+        return future.result(timeout=_PROBE_WAIT_S)
+    except FuturesTimeout:
+        future.cancel()
+        return fallback
 
 
 def _windows(paths):
@@ -523,6 +624,17 @@ def _sample_tailnet():
         futures = {c["id"]: pool.submit(tailnet.connection, c["id"], c["workspace"])
                    for c in running}
     return {cid: f.result() for cid, f in futures.items()}
+
+
+def _sample_sessions():
+    """{container id: (live, evidence)} for every running container, sampled.
+
+    Same shape as the tailnet sample: the `docker exec`s are paid once per TTL
+    and a poll answers from the last one instead of running them again.
+    """
+    devcontainers = _containers.get()
+    running = [c for c in devcontainers if c["running"]]
+    return _live_sessions(running)
 
 
 def _live_sessions(running):

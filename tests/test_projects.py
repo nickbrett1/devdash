@@ -362,6 +362,69 @@ def test_rows_degrades_when_system_events_is_unavailable(tmp_path, monkeypatch):
     assert meta["window_titles"] == 0
 
 
+def test_rows_stop_waiting_on_system_events_after_a_timeout(tmp_path, monkeypatch):
+    """A hung System Events must cost one short timeout, not every poll.
+
+    Measured on mac-studio: launchd has no Accessibility grant, so osascript
+    hung on every /api/projects call and each one paid the timeout before
+    falling back to the process list. The breaker makes that a one-off.
+    """
+    (tmp_path / "acme").mkdir()
+    monkeypatch.setattr(projects.reap_config, "load", _fake_reap_config(tmp_path))
+    monkeypatch.setattr(projects.containers, "list_devcontainers", list)
+    monkeypatch.setattr(projects, "_WINDOW_WAIT_S", 0.05)
+    monkeypatch.setattr(projects, "_WINDOW_COOLDOWN_S", 60.0)
+    monkeypatch.setattr(projects, "_process_windows", lambda paths: set())
+    release = threading.Event()
+    calls = []
+
+    def hang(ws, process=None):
+        calls.append(1)
+        release.wait(5)
+        return set(), None
+
+    monkeypatch.setattr(projects.vscode, "windows_for", hang)
+    monkeypatch.setattr(projects.vscode, "list_window_titles", lambda process=None: ([], None))
+    try:
+        _rows, meta = projects.rows(probe_builds=False)
+        assert meta["window_source"] == "processes"
+        assert "did not answer" in meta["window_error"]
+
+        # Still cooling down: the process list answers on its own and no second
+        # osascript is started.
+        _rows, meta = projects.rows(probe_builds=False)
+        assert meta["window_source"] == "processes"
+        assert "skipped" in meta["window_error"]
+        assert len(calls) == 1
+    finally:
+        release.set()
+
+
+def test_live_session_probe_is_sampled_not_run_every_poll(tmp_path, monkeypatch):
+    """Three `docker exec`s per running container per poll is the list's other
+    avoidable cost; the sample memo makes the second poll free."""
+    (tmp_path / "acme").mkdir()
+    monkeypatch.setattr(projects.reap_config, "load", _fake_reap_config(tmp_path))
+    monkeypatch.setattr(projects.containers, "list_devcontainers", lambda: [{
+        "id": "c1", "name": "acme-dev", "workspace": str(tmp_path / "acme"),
+        "running": True, "started_at": None,
+    }])
+    probed = []
+
+    def fake_session(cid):
+        probed.append(cid)
+        return False, ""
+
+    monkeypatch.setattr(projects.containers, "active_session", fake_session)
+    monkeypatch.setattr(projects.vscode, "windows_for", lambda ws, process=None: (set(), None))
+    monkeypatch.setattr(projects.vscode, "list_window_titles", lambda process=None: ([], None))
+
+    projects.rows(probe_builds=False)
+    projects.rows(probe_builds=False)
+
+    assert probed == ["c1"]
+
+
 def test_rows_say_when_the_screen_is_locked(tmp_path, monkeypatch):
     # A locked screen reports zero windows for every app with no error, so the
     # count on its own reads as "nothing is open" — the meta has to carry the
