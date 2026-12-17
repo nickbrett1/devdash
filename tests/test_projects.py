@@ -819,6 +819,31 @@ def test_a_stale_value_is_served_while_it_refreshes():
     gate.set()
 
 
+def test_try_get_bounds_a_cold_slow_sample_and_keeps_refreshing():
+    """An optional sample must not hold the page open until a stuck probe
+    finishes, but the refresh it started still fills the next poll."""
+    gate = threading.Event()
+    calls = []
+
+    def slow():
+        calls.append(1)
+        gate.wait(5)
+        return {"c1": 42}
+
+    memo = projects._Memo(60.0, slow)
+    started = time.monotonic()
+    assert memo.try_get(timeout=0.05, default={}) == {}
+    assert time.monotonic() - started < 0.5
+
+    gate.set()
+    for _ in range(500):
+        if not memo._refreshing:
+            break
+        time.sleep(0.01)
+    assert memo.try_get(timeout=0.05, default={}) == {"c1": 42}
+    assert len(calls) == 1
+
+
 def test_live_sessions_are_probed_for_every_running_container(tmp_path, monkeypatch):
     """In parallel, and once each: the probe is three `docker exec`s, so a
     project list of ten used to pay for thirty."""

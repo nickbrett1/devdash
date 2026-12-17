@@ -111,6 +111,33 @@ class _Memo:
                 raise self._error
             return self._value
 
+    def try_get(self, timeout=0.0, default=None):
+        """Like `get`, but never waits longer than `timeout` and never raises.
+
+        For a sample that is optional to the page: a cold tailnet or
+        live-session probe is several `docker exec`s and can take seconds or
+        minutes on a busy container. The first poll should answer with the
+        partial list and let the sample fill in behind it, not hold the page
+        open until every container has replied. A refresh is started if one is
+        needed, and its value reaches the next poll.
+        """
+        with self._cond:
+            if self._value is not None:
+                if time.monotonic() - self._at > self.ttl and not self._refreshing:
+                    self._start()
+                return self._value
+            if not self._refreshing and (
+                self._error is None or time.monotonic() - self._at > self.ttl
+            ):
+                self._start()
+            deadline = time.monotonic() + timeout
+            while self._refreshing:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return default
+                self._cond.wait(remaining)
+            return self._value if self._value is not None else default
+
     def _start(self):
         """Call with the condition held."""
         self._refreshing = True
@@ -203,9 +230,11 @@ def memory():
 
     The same sample /api/status shows, so a row's figure and the strip's
     footprint cannot disagree. Stopped containers are absent — they are not in
-    `docker stats`, and a stopped container is using nothing.
+    `docker stats`, and a stopped container is using nothing. Bounded: a cold
+    sample leaves the figures blank for one poll rather than holding the list.
     """
-    return _status_sample.get()["stats"]
+    sample = _status_sample.try_get(timeout=2.0)
+    return sample["stats"] if sample else {}
 
 
 def connections():
@@ -217,7 +246,7 @@ def connections():
     already degrades every other probe rather than 500ing.
     """
     with suppress(Exception):
-        return _tailnet_sample.get()
+        return _tailnet_sample.try_get(timeout=2.0, default={}) or {}
     return {}
 
 
@@ -379,7 +408,7 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
     with _window_lock:
         probe_windows = time.monotonic() >= _window_retry_at
     windows = pool.submit(_windows, paths) if probe_windows else None
-    sessions = pool.submit(_sessions_sample.get)
+    sessions = pool.submit(_sessions_sample.try_get, 2.0, {})
     lock = pool.submit(screen.locked)
     # Buildkite is only asked about managed workspaces: an unmanaged
     # container's name is not a pipeline, and a lookup named after it would
