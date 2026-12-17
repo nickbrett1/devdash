@@ -865,3 +865,28 @@ def test_live_sessions_costs_nothing_with_no_containers(monkeypatch):
     monkeypatch.setattr(projects.containers, "active_session",
                         lambda cid: pytest.fail("nothing is running"))
     assert projects._live_sessions([]) == {}
+
+
+def test_workspace_scan_does_not_hold_the_list_when_the_volume_stalls(monkeypatch):
+    """os.listdir on a stalled external volume never returns; /api/projects
+    must answer without the directory-backed rows rather than hang with it."""
+    release = threading.Event()
+
+    def stalled(path):
+        release.wait(30)
+        return []
+
+    monkeypatch.setattr(projects, "_workspace_dirs", stalled)
+    started = time.monotonic()
+    assert projects.workspace_dirs() == []
+    assert time.monotonic() - started < 3.0
+    release.set()
+
+
+def test_workspace_dirs_for_is_bounded(monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(projects, "_workspace_dirs", lambda path: (release.wait(30), [])[1])
+    started = time.monotonic()
+    assert projects.workspace_dirs_for("/somewhere", timeout=0.05) == []
+    assert time.monotonic() - started < 1.0
+    release.set()

@@ -56,6 +56,15 @@ _window_lock = threading.Lock()
 # wedged docker exec must not be able to hold the list either.
 _PROBE_WAIT_S = 10.0
 
+# The workspaces directory can sit on an external volume (~/DevOpen →
+# /Volumes/DataSSD/DevOpen) that stalls: stat answers while listdir/scandir
+# hang. Measured on mac-studio 2026-12-17, os.listdir on the mounted path never
+# returned, holding /api/projects open with it. The scan is therefore a
+# background sample like the docker ones: the list answers without workspace
+# directories for a poll rather than waiting on a wedged volume, and picks
+# them up when the scan completes.
+_WORKSPACE_SCAN_WAIT_S = 2.0
+
 
 class _Memo:
     """A slow read that answers from a cached value while it refreshes.
@@ -184,7 +193,12 @@ _tailnet_sample = _Memo(15.0, lambda: _sample_tailnet())
 # half of a list load: caching it the same way the stats and tailnet samples
 # are cached means a poll answers from the last sample while it refreshes.
 _sessions_sample = _Memo(15.0, lambda: _sample_sessions())
-_MEMOS = (_containers, _status_sample, _tailnet_sample, _sessions_sample)
+# Directory scan of the workspaces root, from the same config the rows use.
+_workspace_dirs_sample = _Memo(
+    15.0,
+    lambda: _workspace_dirs(os.path.expanduser(reap_config.load().get("workspaces_dir") or "")),
+)
+_MEMOS = (_containers, _status_sample, _tailnet_sample, _sessions_sample, _workspace_dirs_sample)
 
 
 def warm():
@@ -202,7 +216,13 @@ def warm():
     """
     with suppress(Exception):
         _containers.get()
-    calls = [m.get for m in (_status_sample, _tailnet_sample, _sessions_sample)]
+    # Bounded: a sample that wedges (a stalled volume) must not hold startup
+    # open; its refresh thread finishes behind the scene and the next poll
+    # sees the value.
+    calls = [
+        (lambda m=m: m.try_get(timeout=_PROBE_WAIT_S))
+        for m in (_status_sample, _tailnet_sample, _sessions_sample, _workspace_dirs_sample)
+    ]
     calls.append(rows)
     threads = [
         threading.Thread(target=_quiet_call, args=(fn,), daemon=True, name="warm")
@@ -307,6 +327,33 @@ def _workspace_dirs(workspaces_dir):
         return []
 
 
+def workspace_dirs():
+    """The managed workspace names, from the sampled scan.
+
+    Never blocks for more than `_WORKSPACE_SCAN_WAIT_S`: a cold scan on a
+    stalled volume yields no directory-backed projects for this poll, and the
+    containers still listed prove the page stays useful.
+    """
+    with suppress(Exception):
+        return _workspace_dirs_sample.try_get(timeout=_WORKSPACE_SCAN_WAIT_S, default=[]) or []
+    return []
+
+
+def workspace_dirs_for(workspaces_dir, timeout=_WORKSPACE_SCAN_WAIT_S):
+    """Bounded directory scan for an explicit path (used by the provision
+    picker, which may be pointed at a directory other than the configured one).
+    """
+    result = []
+
+    def scan():
+        result.extend(_workspace_dirs(workspaces_dir))
+
+    thread = threading.Thread(target=scan, daemon=True, name="workspace-scan")
+    thread.start()
+    thread.join(timeout)
+    return list(result) if not thread.is_alive() else []
+
+
 def pipeline_for(name, cfg):
     """The Buildkite pipeline a workspace belongs to (override map, else name)."""
     return (cfg.get("pipeline_map") or {}).get(name, name)
@@ -374,7 +421,7 @@ def rows(now=None, probe_builds=True, memory=None, connections=None):
     # A project is anything we have a workspace directory for, plus anything
     # that has a container — a container whose workspace has been moved or
     # deleted is still holding RAM, so it must not vanish from the list.
-    paths = {n: os.path.join(workspaces_dir, n) for n in _workspace_dirs(workspaces_dir)}
+    paths = {n: os.path.join(workspaces_dir, n) for n in workspace_dirs()}
     by_name = {name: by_path.get(_resolved(path)) for name, path in paths.items()}
     unmanaged = set()
     managed = {_resolved(p) for p in paths.values()}

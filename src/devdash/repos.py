@@ -58,7 +58,7 @@ def unprovisioned(workspaces_dir, repos=None, error=None, limit=100):
     """
     if repos is None:
         repos, error = _raw()
-    have = set(projects._workspace_dirs(workspaces_dir))
+    have = set(projects.workspace_dirs_for(workspaces_dir))
     out, seen = [], set()
     for full in repos or []:
         name = full.rsplit("/", 1)[-1]
