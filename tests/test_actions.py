@@ -219,6 +219,39 @@ def test_open_registers_tailscale_when_there_is_a_key(rows, monkeypatch):
     assert seen["tailscale"] is False
 
 
+def test_open_registers_tailscale_with_an_oauth_client(rows, monkeypatch):
+    """The key need not be static: with an OAuth client configured, devopen
+    mints a short-lived tag:dev ephemeral key per container. devdash must still
+    ask for registration or the container never reaches the tailnet."""
+    seen = {}
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: seen.update(kw) or "uri")
+    monkeypatch.delenv("TS_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.delenv("TS_OAUTH_CLIENT_SECRET", raising=False)
+    monkeypatch.setattr(actions.devopen_config, "load", lambda: {
+        "tailscale_authkey": "",
+        "tailscale_oauth_client_id": "cid",
+        "tailscale_oauth_client_secret": "csec",
+    })
+    actions.open_project("acme")
+    assert seen["tailscale"] is True
+
+    # Half a client is not a client.
+    monkeypatch.setattr(actions.devopen_config, "load", lambda: {
+        "tailscale_authkey": "",
+        "tailscale_oauth_client_id": "cid",
+        "tailscale_oauth_client_secret": "",
+    })
+    actions.open_project("acme")
+    assert seen["tailscale"] is False
+
+    # Environment credentials work too, as they do for devopen itself.
+    monkeypatch.setenv("TS_OAUTH_CLIENT_ID", "cid")
+    monkeypatch.setenv("TS_OAUTH_CLIENT_SECRET", "csec")
+    actions.open_project("acme")
+    assert seen["tailscale"] is True
+
+
 def test_open_threads_fresh_and_clean_through(rows, monkeypatch):
     seen = {}
     monkeypatch.setattr(actions.opener, "open_repo",

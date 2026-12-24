@@ -652,10 +652,21 @@ def _should_register_tailscale():
     need a MagicDNS name.
 
     `tailscale up` without an authkey prints a login URL that needs a browser,
-    which is no use from a server — so this is True only when devopen's config
-    has a key to do it non-interactively. No key means silence, not a hang.
+    which is no use from a server — so this is True only when devopen can log
+    in non-interactively: a static `tailscale_authkey` in devopen's config, or
+    an OAuth client (`tailscale_oauth_client_id` / `tailscale_oauth_client_secret`
+    in the config, or TS_OAUTH_CLIENT_ID / TS_OAUTH_CLIENT_SECRET in the
+    environment) from which devopen mints a short-lived, tag:dev, ephemeral key
+    for each container. Neither means silence, not a hang.
     """
-    return bool((devopen_config.load().get("tailscale_authkey") or "").strip())
+    cfg = devopen_config.load()
+    if (cfg.get("tailscale_authkey") or "").strip():
+        return True
+    client_id = (os.environ.get("TS_OAUTH_CLIENT_ID")
+                 or cfg.get("tailscale_oauth_client_id") or "").strip()
+    client_secret = (os.environ.get("TS_OAUTH_CLIENT_SECRET")
+                     or cfg.get("tailscale_oauth_client_secret") or "").strip()
+    return bool(client_id and client_secret)
 
 
 def _workspaces_dir(row):
