@@ -22,6 +22,12 @@ steps:
           workdir: /workdir
           environment:
             - DOPPLER_TOKEN
+          # The registry host is a LAN/tailnet name that resolves on the host
+          # but not inside Docker's own resolver, which forwards to public DNS.
+          # The registry runs on the build host, so map the name to the host
+          # gateway for this step.
+          add-host:
+            - ryzen:host-gateway
     commands:
       - cd web
       - |
