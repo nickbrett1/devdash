@@ -828,6 +828,90 @@ def test_provision_without_a_repository_is_an_action_error(rows):
             actions.provision(empty, on_log=lambda line: None)
 
 
+# -- the devcontainer-config preflight --------------------------------------
+
+
+def test_open_refuses_a_workspace_with_no_devcontainer_config(
+        tmp_path, rows, monkeypatch):
+    """A repo that is not devcontainer-ready makes `devcontainer up` exit 1
+    with nothing but that code. Catch it before devopen starts a build, and
+    say which file is missing and where."""
+    (tmp_path / "acme").mkdir()
+    monkeypatch.setattr(actions.reap_config, "load",
+                        lambda: {"workspaces_dir": str(tmp_path)})
+    called = []
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: called.append(repo_url) or "uri")
+    with pytest.raises(actions.ActionError) as excinfo:
+        actions.open_project("acme")
+    message = str(excinfo.value)
+    assert "acme" in message
+    assert "no devcontainer config" in message
+    assert ".devcontainer/devcontainer.json" in message
+    assert str(tmp_path / "acme") in message
+    assert called == []
+
+
+@pytest.mark.parametrize("rel", [
+    ".devcontainer/devcontainer.json",
+    ".devcontainer.json",
+])
+def test_open_proceeds_when_either_config_path_exists(
+        tmp_path, rows, monkeypatch, rel):
+    """Both are the paths the devcontainer CLI reads; either one is a config."""
+    (tmp_path / "acme").mkdir()
+    cfg = tmp_path / "acme" / rel
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text("{}")
+    monkeypatch.setattr(actions.reap_config, "load",
+                        lambda: {"workspaces_dir": str(tmp_path)})
+    called = []
+    monkeypatch.setattr(actions.opener, "open_repo",
+                        lambda repo_url, **kw: called.append(repo_url) or "uri")
+    assert actions.open_project("acme")["uri"] == "uri"
+    assert len(called) == 1
+
+
+def test_provision_explains_a_fresh_clone_without_a_config(
+        tmp_path, rows, monkeypatch):
+    """provision has no folder to preflight before devopen clones, so the check
+    runs when `devcontainer up` fails: by then the clone is on disk, and the
+    bare exit 1 becomes an instruction instead."""
+    monkeypatch.setattr(actions.reap_config, "load",
+                        lambda: {"workspaces_dir": str(tmp_path)})
+
+    def fake_open(repo_url, **kw):
+        (tmp_path / "acme").mkdir()   # the clone devopen made, no config in it
+        raise actions.opener.DevopenError("devcontainer up failed (exit 1).")
+
+    monkeypatch.setattr(actions.opener, "open_repo", fake_open)
+    with pytest.raises(actions.ActionError) as excinfo:
+        actions.provision("nickbrett1/acme", on_log=lambda line: None)
+    message = str(excinfo.value)
+    assert "no devcontainer config" in message
+    assert ".devcontainer/devcontainer.json" in message
+
+
+def test_provision_keeps_devopens_error_when_the_config_exists(
+        tmp_path, rows, monkeypatch):
+    """A failure on a devcontainer-ready repo is something else — do not
+    mislabel it as a missing config."""
+    monkeypatch.setattr(actions.reap_config, "load",
+                        lambda: {"workspaces_dir": str(tmp_path)})
+
+    def fake_open(repo_url, **kw):
+        cfg = tmp_path / "acme" / ".devcontainer" / "devcontainer.json"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text("{}")
+        raise actions.opener.DevopenError("devcontainer up failed (exit 1).")
+
+    monkeypatch.setattr(actions.opener, "open_repo", fake_open)
+    with pytest.raises(actions.ActionError) as excinfo:
+        actions.provision("nickbrett1/acme", on_log=lambda line: None)
+    assert "devcontainer up failed" in str(excinfo.value)
+    assert "no devcontainer config" not in str(excinfo.value)
+
+
 # -- name resolution --------------------------------------------------------
 
 

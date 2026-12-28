@@ -630,6 +630,7 @@ def _open(repo_ref, workspaces_dir, on_log, fresh=None, clean=None,
             raise ActionError(
                 f"window must be true, false or 'if_missing' (got {window!r})")
         opts["open_window"] = window
+    _preflight_devcontainer_config(repo_ref, workspaces_dir)
     try:
         return opener.open_repo(
             repo_ref,
@@ -639,7 +640,66 @@ def _open(repo_ref, workspaces_dir, on_log, fresh=None, clean=None,
             **opts,
         )
     except opener.DevopenError as e:
+        # A repo cloned for the first time had no folder to preflight, so the
+        # missing-config case is caught here instead: devopen has cloned by
+        # now, and the CLI's bare "exit 1" can be replaced with what to do.
+        if _devcontainer_config_missing(repo_ref, workspaces_dir):
+            raise ActionError(_missing_config_message(repo_ref, workspaces_dir)) from e
         raise ActionError(str(e)) from e
+
+
+# The two paths the devcontainer CLI reads, in the order it reads them.
+_DEVCONTAINER_CONFIGS = (
+    os.path.join(".devcontainer", "devcontainer.json"),
+    ".devcontainer.json",
+)
+
+
+def _workspace_folder(repo_ref, workspaces_dir):
+    """Where devopen will put (or has put) this repo: `<workspaces_dir>/<name>`."""
+    if not workspaces_dir:
+        return None
+    name = opener.repo_dir_name(opener.normalize_repo(repo_ref) or repo_ref)
+    return os.path.join(workspaces_dir, name)
+
+
+def _devcontainer_config_missing(repo_ref, workspaces_dir):
+    """True when the workspace exists and has neither devcontainer config path.
+
+    Only an affirmative check: a workspace that is not on disk yet (a fresh
+    provision, before devopen clones) is not "missing" — it is unknown.
+    """
+    folder = _workspace_folder(repo_ref, workspaces_dir)
+    if not folder or not os.path.isdir(folder):
+        return False
+    return not any(os.path.isfile(os.path.join(folder, p))
+                   for p in _DEVCONTAINER_CONFIGS)
+
+
+def _missing_config_message(repo_ref, workspaces_dir):
+    folder = _workspace_folder(repo_ref, workspaces_dir) or repo_ref
+    name = os.path.basename(folder.rstrip("/")) or repo_ref
+    return (
+        f"'{name}' has no devcontainer config, so `devcontainer up` exits 1 "
+        f"(no message beyond that). Add .devcontainer/devcontainer.json (or "
+        f".devcontainer.json) to the repository, then open it again — looked in "
+        f"{folder}.")
+
+
+def _preflight_devcontainer_config(repo_ref, workspaces_dir):
+    """Refuse an open/provision of an existing workspace with no config.
+
+    `devcontainer up` fails with exit 1 when neither
+    `.devcontainer/devcontainer.json` nor `.devcontainer.json` exists; devopen
+    only sees the CLI's exit code, so the caller got "devcontainer up failed
+    (exit 1)" with nothing to act on. Checking here costs one `stat` and keeps
+    a repo that cannot open from starting a build at all.
+
+    A workspace that does not exist yet is left to devopen to clone; the
+    after-failure check in `_open` covers it once the clone is on disk.
+    """
+    if _devcontainer_config_missing(repo_ref, workspaces_dir):
+        raise ActionError(_missing_config_message(repo_ref, workspaces_dir))
 
 
 def _should_register_tailscale():

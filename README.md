@@ -490,6 +490,14 @@ before it opens the window. Without one, `open`/`provision` do not skip the
 step: after the container is up they run the same **tailscale gate** the CLI
 takes mid-open. See below.
 
+**Preflight: the repo must have a devcontainer config.** `devcontainer up`
+exits 1 when neither `.devcontainer/devcontainer.json` nor
+`.devcontainer.json` exists, and devopen only sees that exit code — so `open`
+and `provision` check for the config first (for an existing workspace, before
+devopen runs; for a fresh clone, when `devcontainer up` fails and the clone is
+on disk) and answer with an `ActionError` that says which file to add and
+where, instead of a bare "exit 1".
+
 ### The Tailscale gate (the step without an authkey)
 
 The CLI can prompt "Register this container on Tailscale? [Y/n]" and then run
